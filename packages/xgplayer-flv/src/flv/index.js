@@ -19,6 +19,8 @@ import { BufferService } from './services'
 import { TRANSFER_EVENT, TransferCost } from './services/transfer-cost'
 import { searchKeyframeIndex } from './utils'
 
+export { decodeG711A, decodeG711U, WebAudioOutput } from './services/web-audio-output'
+
 export const logger = new Logger('flv')
 
 const noop = () => {}

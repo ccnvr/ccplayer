@@ -1154,11 +1154,11 @@
     </footer>
   </div>
 
-  <script src="./umd/xgplayer.min.js?v=20261103-error-concealment1"></script>
-  <script src="./umd/xgplayer-soft-decode.min.js?v=20261103-error-concealment1"></script>
-  <script src="./umd/xgplayer-hls.min.js?v=20261103-error-concealment1"></script>
-  <script src="./umd/xgplayer-flv.min.js?v=20261103-error-concealment1"></script>
-  <script src="./umd/xgplayer-mp4.min.js?v=20261103-error-concealment1"></script>
+  <script src="./umd/xgplayer.min.js?v=20261103-web-audio16"></script>
+  <script src="./umd/xgplayer-soft-decode.min.js?v=20261103-web-audio16"></script>
+  <script src="./umd/xgplayer-hls.min.js?v=20261103-web-audio16"></script>
+  <script src="./umd/xgplayer-flv.min.js?v=20261103-web-audio16"></script>
+  <script src="./umd/xgplayer-mp4.min.js?v=20261103-web-audio16"></script>
   <script>
     (function () {
       'use strict'
@@ -1467,6 +1467,24 @@
         } else {
           delete document.body.dataset.softDecodeStats
         }
+        try {
+          var bs = core && core._bufferService
+          var mm = bs && ((bs._sinkManager && bs._sinkManager.mse) || bs._rawMse)
+          document.body.dataset.mediaDebug = JSON.stringify({
+            sourceCreated: !!bs?._sourceCreated,
+            mseState: mm?.mediaSource?.readyState || '',
+            videoBuffers: mm?.buffered?.('video')?.length || 0,
+            audioBuffers: mm?.buffered?.('audio')?.length || 0,
+            webAudio: !!bs?._webAudio,
+            webAudioActive: !!bs?._webAudioActive,
+            audioMode: bs?._audioMode || '',
+            webAudioSources: bs?._webAudio?._sources?.size || 0,
+            webAudioContext: bs?._webAudio?.audioContext?.state || '',
+            webAudioError: bs?._webAudio?.lastError?.message || ''
+          })
+        } catch (e) {
+          document.body.dataset.mediaDebug = String(e)
+        }
         var res = media.videoWidth ? media.videoWidth + '×' + media.videoHeight : '—'
         var duration = isFinite(media.duration) && media.duration > 0 ? fmtTime(media.duration) : '直播'
         var latency = null
@@ -1603,6 +1621,14 @@
         playerPhase = 'loading'
         showLoading()
         setPlayState('启动中…', true)
+        var minWaitDelay = Number(params.get('minWaitDelay'))
+        if (!Number.isFinite(minWaitDelay) || minWaitDelay < 0) minWaitDelay = 1000
+        var flvOptions = {}
+        var audioThrough = (params.get('audioThrough') || '').toLowerCase()
+        if (audioThrough === 'mse' || audioThrough === 'webaudio' || audioThrough === 'auto') {
+          flvOptions.audioThrough = audioThrough
+        }
+        if (params.get('openLog') === 'true') flvOptions.openLog = true
 
         try {
           player = new window.Player({
@@ -1610,11 +1636,13 @@
             url: url,
             width: '100%',
             height: '100%',
+            minWaitDelay: minWaitDelay,
             isLive: fmt === 'mp4' ? false : liveInput.checked,
             autoplay: fmt === 'mp4' ? false : true,
             autoplayMuted: mutedInput.checked,
             playsinline: true,
             plugins: [fmt === 'hls' ? window.HlsPlayer : fmt === 'flv' ? window.FlvPlayer : window.MP4Player],
+            flv: flvOptions,
             mp4: mp4Options,
             softDecode: softDecode,
             softDecodeOptions: softOptions,

@@ -16,6 +16,7 @@
  *  liveCatchUpTime?: number,
  *  liveCatchUpBand?: number,
  *  bufferBehind?: number,
+ *  audioThrough?: 'auto' | 'mse' | 'webaudio', // auto: WebAudio for live AAC and all G.711
  *  retryCount?: number,
  *  retryDelay?: number,
  *  disconnectRetryCount?: number
@@ -63,6 +64,7 @@ export function getOption(opts) {
     softDecodeOptions: null,
     createSoftSink: null,
     bufferBehind: 10,
+    audioThrough: 'auto',
     maxJumpDistance: 3,
     analyzeDuration: 20000,
     seamlesslyReload: false,
