@@ -4,11 +4,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="xgplayer H.265 软解演示：FLV / WS-FLV / HLS / MP4，硬解优先、wasm 自动回退。">
+  <meta name="description" content="xgplayer H.264 / H.265 软解演示：FLV / WS-FLV / HLS，硬解优先、wasm 自动回退。">
   <meta name="theme-color" content="#0084d1">
-  <meta property="og:title" content="xgplayer HEVC 软解演示">
-  <meta property="og:description" content="FLV / WS-FLV / HLS / MP4 · 硬解优先 · wasm 自动回退">
-  <title>xgplayer HEVC 软解演示 · FLV / WS-FLV / HLS / MP4</title>
+  <meta property="og:title" content="xgplayer H.264 / H.265 软解演示">
+  <meta property="og:description" content="FLV / WS-FLV / HLS · H.264 / H.265 · 硬解优先 · wasm 自动回退">
+  <title>xgplayer H.264 / H.265 软解演示 · FLV / WS-FLV / HLS</title>
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23e6f6fc'/%3E%3Cpath d='M26 19l21 13-21 13z' fill='%230084d1'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./umd/xgplayer.min.css">
@@ -992,13 +992,15 @@
     <header class="topbar">
       <div class="brand">
         <div>
-          <h1>xgplayer HEVC 软解演示</h1>
-          <p>FLV / WS-FLV / HLS / MP4 · 硬解优先 · wasm 自动回退</p>
+          <h1>xgplayer H.264 / H.265 软解演示</h1>
+          <p>FLV / WS-FLV / HLS · 硬解优先 · 按编码自动匹配 wasm 软解</p>
         </div>
       </div>
       <div class="env">
         <span class="chip" id="pageChip"><span class="dot"></span>页面 <b>HTTP</b></span>
         <span class="chip" id="wasmChip" title="软解需要的 WebAssembly 资源"><span class="dot"></span>wasm <b>检测中</b></span>
+        <span class="chip" id="avcChip" title="浏览器对 H.264 的 MSE 硬解能力"><span class="dot"></span>H.264 硬解
+          <b>检测中</b></span>
         <span class="chip" id="hevcChip" title="浏览器对 H.265 的 MSE 硬解能力"><span class="dot"></span>H.265 硬解
           <b>检测中</b></span>
         <a class="chip lang-switch" href="./en.html">English</a>
@@ -1012,7 +1014,7 @@
           <div class="stage-status" id="stageStatus" hidden>
             <span class="status-spinner"></span>
             <strong id="stageStatusTitle">正在拉流…</strong>
-            <span id="stageStatusHint">H.265 首次软解需要加载 wasm，请稍候</span>
+            <span id="stageStatusHint">首次软解会按视频编码加载 H.264 或 H.265 wasm，请稍候</span>
           </div>
         </div>
 
@@ -1063,7 +1065,7 @@
                       WS</b><small>支持ws-flv,http-flv</small></span>
                 </label>
                 <label><input type="radio" name="fmt" value="hls"><span><b>HLS</b><small>支持ts,mp4</small></span></label>
-                <label><input type="radio" name="fmt" value="mp4"><span><b>MP4</b><small>H.265 软解</small></span></label>
+                <label><input type="radio" name="fmt" value="mp4"><span><b>MP4</b><small>实验性支持</small></span></label>
               </div>
             </fieldset>
             <div style="height: 14px;"></div>
@@ -1076,7 +1078,7 @@
                 </label>
                 <label>
                   <input type="radio" name="mode" value="true">
-                  <span><b>强制软解</b><small>wasm 解码 H.265</small></span>
+                  <span><b>强制软解</b><small>wasm 解码 H.264 / H.265</small></span>
                 </label>
                 <label>
                   <input type="radio" name="mode" value="false">
@@ -1135,7 +1137,8 @@
         <section class="card tips-card">
           <h2>小贴士</h2>
           <ul>
-            <li>H.265 硬解取决于浏览器；不支持时会下载约 1 MB 的 wasm 软解，首次起播稍慢。</li>
+            <li>H.264 / H.265 都会优先硬解；不支持或运行中解码失败时，按源编码加载对应 wasm。</li>
+            <li>WASM 只在需要软解时下载；H.264 与 H.265 各自有 SIMD / atomic / baseline 三种能力版本。</li>
             <li>HTTPS 页面只能播放 <code>https://</code> 或 <code>wss://</code>；<code>ws://</code> 会被浏览器拦截。</li>
             <li>流地址需要允许跨域（CORS），否则只能看到网络错误。</li>
             <li>支持 <code>?url=...&amp;fmt=flv&amp;mode=auto</code> 直接打开演示。</li>
@@ -1147,15 +1150,15 @@
     <footer>
       <span>基于 <a href="https://github.com/bfzg/xgplayer" target="_blank" rel="noreferrer">xgplayer</a> +
         xgplayer-soft-decode</span>
-      <span>H.265 软解使用 wasm，无需浏览器原生支持</span>
+      <span>H.264 / H.265 软解使用 wasm，无需浏览器原生支持</span>
     </footer>
   </div>
 
-  <script src="./umd/xgplayer.min.js"></script>
-  <script src="./umd/xgplayer-soft-decode.min.js"></script>
-  <script src="./umd/xgplayer-hls.min.js"></script>
-  <script src="./umd/xgplayer-flv.min.js"></script>
-  <script src="./umd/xgplayer-mp4.min.js"></script>
+  <script src="./umd/xgplayer.min.js?v=20261103-error-concealment1"></script>
+  <script src="./umd/xgplayer-soft-decode.min.js?v=20261103-error-concealment1"></script>
+  <script src="./umd/xgplayer-hls.min.js?v=20261103-error-concealment1"></script>
+  <script src="./umd/xgplayer-flv.min.js?v=20261103-error-concealment1"></script>
+  <script src="./umd/xgplayer-mp4.min.js?v=20261103-error-concealment1"></script>
   <script>
     (function () {
       'use strict'
@@ -1184,6 +1187,7 @@
       var wasmProbe = null
       var playerPhase = 'idle'
       var currentFormat = ''
+      var currentUrl = ''
 
       /* ===== helpers ===== */
       function sanitizeLog(message) {
@@ -1235,7 +1239,7 @@
       }
 
       function showLoading() {
-        showStageStatus('loading', '正在拉流…', 'H.265 首次软解需要加载 wasm，请稍候')
+        showStageStatus('loading', '正在拉流…', '首次软解会按视频编码加载对应 wasm，请稍候')
       }
 
       function showErrorState() {
@@ -1310,13 +1314,21 @@
         }
 
         setChip('wasmChip', '', 'wasm <b>检测中</b>')
-        wasmProbe = fetch('./wasm/hevc-simd.wasm', { method: 'HEAD', cache: 'no-store' })
-          .then(function (res) {
-            var type = (res.headers.get('content-type') || '').toLowerCase()
-            if (!res.ok || type.indexOf('html') !== -1) throw new Error('missing')
+        var probes = [
+          './wasm/decode/h264-simd.wasm',
+          './wasm/decode/hevc-simd.wasm'
+        ]
+        wasmProbe = Promise.all(probes.map(function (url) {
+          return fetch(url, { method: 'HEAD', cache: 'no-store' })
+        }))
+          .then(function (responses) {
+            responses.forEach(function (res) {
+              var type = (res.headers.get('content-type') || '').toLowerCase()
+              if (!res.ok || type.indexOf('html') !== -1) throw new Error('missing')
+            })
             wasmSource = 'local'
-            setChip('wasmChip', 'ok', 'wasm <b>本地</b>', '使用 demo/wasm 下的本地 wasm，可离线')
-            log('📁 wasm 使用本地文件：./wasm')
+            setChip('wasmChip', 'ok', 'wasm <b>本地</b>', '使用 demo/wasm/decode 下的 H.264 / H.265 wasm')
+            log('📁 wasm 使用本地文件：./wasm/decode')
             return wasmSource
           })
           .catch(function () {
@@ -1326,6 +1338,24 @@
             return wasmSource
           })
         return wasmProbe
+      }
+
+      function probeAvc() {
+        var ok = false
+        var mediaSource = window.MediaSource || window.ManagedMediaSource
+        try {
+          ok = !!(
+            mediaSource &&
+            mediaSource.isTypeSupported &&
+            mediaSource.isTypeSupported('video/mp4;codecs="avc1.640028"')
+          )
+        } catch (e) { }
+        setChip(
+          'avcChip',
+          ok ? 'ok' : 'warn',
+          'H.264 硬解 <b>' + (ok ? '支持' : '不支持') + '</b>',
+          'avc1.640028 ' + (ok ? '✅' : '❌') + '（不支持或解码失败时自动走 H.264 wasm）'
+        )
       }
 
       function probeHevc() {
@@ -1354,6 +1384,36 @@
         var f = player.plugins.flv && player.plugins.flv.core
         var m = player.plugins.mp4 && player.plugins.mp4.core
         return m || h || f || null
+      }
+
+      function tryHotSoftSwitch(fmt, url, mode) {
+        if (!player || mode !== 'true' || currentFormat !== fmt || currentUrl !== url) {
+          return false
+        }
+        var core = getCore()
+        if (core && core.isSoftDecoding) {
+          clearAlert()
+          hideStageStatus()
+          player.play().catch(function () { })
+          log('✅ 当前已经是 WASM 软解，保持当前流，不重新连接')
+          return true
+        }
+        if (typeof player.forceSoftDecode !== 'function') return false
+        log('🔁 正在运行时切换到 WASM 软解…')
+        Promise.resolve(player.forceSoftDecode('forced')).then(function (sink) {
+          if (!sink) {
+            log('⚠️ 当前编码没有可用的 WASM 软解后端')
+            return
+          }
+          clearAlert()
+          hideStageStatus()
+          setPlayState('重新播放', false)
+          log('🎛 已运行时切换 WASM 软解，无需重新拉流')
+          player.play().catch(function () { })
+        }).catch(function (error) {
+          log('❌ 运行时切换软解失败: ' + textOfError(error))
+        })
+        return true
       }
 
       function setText(id, value) {
@@ -1402,6 +1462,11 @@
         var media = player.media
         var soft = !!(core && core.isSoftDecoding)
         var stats = core && core.softDecodeStats
+        if (stats) {
+          document.body.dataset.softDecodeStats = JSON.stringify(stats)
+        } else {
+          delete document.body.dataset.softDecodeStats
+        }
         var res = media.videoWidth ? media.videoWidth + '×' + media.videoHeight : '—'
         var duration = isFinite(media.duration) && media.duration > 0 ? fmtTime(media.duration) : '直播'
         var latency = null
@@ -1668,7 +1733,9 @@
 
         if (fmt === 'mp4') liveInput.checked = false
         var mode = getRadio('mode')
+        if (tryHotSoftSwitch(fmt, url, mode)) return
         destroyPlayer(true)
+        currentUrl = url
         var token = ++buildToken
         clearAlert()
         log('📡 地址: ' + url)
@@ -1703,6 +1770,7 @@
 
       /* ===== boot ===== */
       probePage()
+      probeAvc()
       probeHevc()
       probeWasm()
 

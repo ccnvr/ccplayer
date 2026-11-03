@@ -1,7 +1,12 @@
 import {
+  avcNalType,
+  buildCodecExtradata,
   buildHevcExtradata,
   buildHevcPackets,
+  buildVideoPackets,
+  hasIdr,
   hasIrap,
+  hasRandomAccessPoint,
   hevcNalType,
   timeBaseOf,
   unitsToAnnexB
@@ -41,6 +46,41 @@ describe('buildHevcExtradata', () => {
 
   test('tolerates a missing track', () => {
     expect(buildHevcExtradata(undefined)).toEqual(new Uint8Array(0))
+  })
+})
+
+describe('H.264 codec description', () => {
+  test('orders SPS and PPS without a HEVC VPS', () => {
+    const track = {
+      codec: 'avc1.64001f',
+      vps: [bytes(0x99)],
+      sps: [bytes(0x67)],
+      pps: [bytes(0x68)]
+    }
+    expect(Array.from(buildCodecExtradata(track))).toEqual([
+      0, 0, 0, 1, 0x67,
+      0, 0, 0, 1, 0x68
+    ])
+  })
+
+  test('recognises IDR as the AVC random access point', () => {
+    expect(avcNalType(bytes(0x65))).toBe(5)
+    expect(avcNalType(bytes(0x41))).toBe(1)
+    expect(hasIdr([bytes(0x67), bytes(0x65)])).toBe(true)
+    expect(hasIdr([bytes(0x67), bytes(0x41)])).toBe(false)
+    expect(hasRandomAccessPoint([bytes(0x65)], 'avc')).toBe(true)
+    expect(hasRandomAccessPoint([bytes(0x26)], 'hevc')).toBe(true)
+  })
+
+  test('derives the H.264 keyframe flag from an IDR NAL', () => {
+    const packets = buildVideoPackets({
+      codec: 'avc1.64001f',
+      samples: [
+        { units: [bytes(0x67), bytes(0x65)], pts: 0, dts: 0 },
+        { units: [bytes(0x41)], pts: 3000, dts: 3000 }
+      ]
+    })
+    expect(packets.map((packet) => packet.keyframe)).toEqual([true, false])
   })
 })
 

@@ -1,7 +1,7 @@
 {
   "name": "xgplayer-soft-decode",
   "version": "3.0.26",
-  "description": "wasm HEVC software decoding sink for xgplayer FLV/HLS",
+  "description": "wasm H.264/HEVC software decoding sink for xgplayer FLV/HLS",
   "main": "dist/index.min.js",
   "module": "es/index.js",
   "typings": "es/index.d.ts",
@@ -28,6 +28,8 @@
   },
   "keywords": [
     "xgplayer",
+    "h264",
+    "avc",
     "hevc",
     "h265",
     "wasm",

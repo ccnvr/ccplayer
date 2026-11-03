@@ -7,7 +7,6 @@ import {
   Logger,
   MSE,
   MseSink,
-  SinkKind,
   SinkManager,
   SinkSwitchReason,
   StreamingError,
@@ -38,6 +37,31 @@ function wrapSoftSinkFactory(factory, options) {
   return wrapper
 }
 
+/**
+ * Keep the demuxed samples alive after FMP4Remuxer drains the shared tracks.
+ * NAL payloads are immutable by contract, so copying the sample/unit arrays is
+ * enough and avoids duplicating the bulk of an FLV chunk on every append.
+ *
+ * @param {object|null} track
+ * @returns {object|null}
+ */
+function copyTrackForFallback(track) {
+  if (!track) return null
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(track)), track)
+  copy.samples = (track.samples || []).map((sample) => ({
+    ...sample,
+    units: Array.isArray(sample.units) ? sample.units.slice() : sample.units
+  }))
+  copy.warnings = (track.warnings || []).slice()
+  return copy
+}
+
+function copyTrackDescription(track) {
+  const copy = copyTrackForFallback(track)
+  if (copy) copy.samples = []
+  return copy
+}
+
 export class BufferService {
   /** @type {import('../index').Flv | null} */
   flv = null
@@ -56,6 +80,14 @@ export class BufferService {
    * @type {{codec?: string, width?: number, height?: number}|null}
    */
   _softCodecHint = null
+  /** Latest raw tracks, retained until the next append for media-error replay. */
+  _fallbackTracks = null
+  /** Lightweight last video description used by runtime/manual fallback. */
+  _softTrackHint = null
+  /** One shared switch/replay transaction, even if media and MSE both report. */
+  _fallbackPromise = null
+  _fallbackAppendChain = Promise.resolve()
+  _replayedTracks = new WeakSet()
   /** Codec a forced soft switch was already declined for, to log it once. */
   _softDeclineCodec = ''
 
@@ -121,6 +153,7 @@ export class BufferService {
         // switch can be declined for a codec without a software decoder, and the
         // MSE sink has to exist and be open by the first append.
         this._sinkManager.ensureMse()
+        this.flv.media?.addEventListener?.('error', this._onMediaError)
       } else {
         this._rawMse = new MSE(null, {
           preferMMS:
@@ -163,6 +196,11 @@ export class BufferService {
     this._sourceCreated = false
     this._initSegmentId = ''
     this._softCodecHint = null
+    this._softTrackHint = null
+    this._fallbackTracks = null
+    this._fallbackPromise = null
+    this._fallbackAppendChain = Promise.resolve()
+    this._replayedTracks = new WeakSet()
     this._softDeclineCodec = ''
     this.resetSeamlessSwitchStats()
   }
@@ -207,6 +245,7 @@ export class BufferService {
   }
 
   async destroy() {
+    this.flv?.media?.removeEventListener?.('error', this._onMediaError)
     if (this._sinkManager) {
       await this._sinkManager.destroy()
       this._sinkManager = null
@@ -219,6 +258,11 @@ export class BufferService {
     this._softVideo = null
     this._demuxer = null
     this._remuxer = null
+    this._softTrackHint = null
+    this._fallbackTracks = null
+    this._fallbackPromise = null
+    this._fallbackAppendChain = Promise.resolve()
+    this._replayedTracks = new WeakSet()
   }
 
   async appendBuffer(chunk) {
@@ -331,7 +375,20 @@ export class BufferService {
 
     // A soft sink may be requested up-front (`softDecode: true`) or selected
     // because the platform cannot decode this stream (`softDecode: 'auto'`).
-    const softSink = await this._selectSoftSink(videoTrack, videoExist)
+    const fallbackTracks = this._sinkManager
+      ? {
+          video: videoExist ? copyTrackForFallback(videoTrack) : null,
+          audio: audioExist ? copyTrackForFallback(audioTrack) : null
+        }
+      : null
+    if (fallbackTracks?.video) {
+      this._fallbackTracks = fallbackTracks
+      this._softTrackHint = copyTrackDescription(videoTrack)
+    } else if (fallbackTracks?.audio && this._fallbackTracks) {
+      this._fallbackTracks.audio = fallbackTracks.audio
+    }
+
+    const softSink = await this._selectSoftSink(videoTrack, videoExist, audioTrack)
     if (softSink) {
       await softSink.append(videoTrack, audioTrack)
       afterAppend()
@@ -362,7 +419,12 @@ export class BufferService {
           // The codec was rejected while creating the SourceBuffer. The tracks
           // have not been drained yet, so the same chunk can go straight to the
           // soft sink without dropping data.
-          const fallback = await this._fallbackFromError(error, videoTrack)
+          const fallback = await this._fallbackFromError(
+            error,
+            videoTrack,
+            audioTrack,
+            false
+          )
           if (fallback) {
             await fallback.append(videoTrack, audioTrack)
             afterAppend()
@@ -411,17 +473,23 @@ export class BufferService {
 
       this.flv._transferCost.start(TRANSFER_EVENT.APPEND)
 
-      const ret = Promise.all(p)
-      ret.then(afterAppend).then(() => {
-        this.flv._transferCost.end(TRANSFER_EVENT.APPEND)
-        afterAppend()
-      })
-      ret.catch((error) => {
-        // Segments were already drained, so only the following chunks can be
-        // rescued; still record the failure so the switch happens once.
-        this._fallbackFromError(error, videoTrack).catch(() => {})
-      })
-      return ret
+      return Promise.all(p)
+        .then(() => {
+          this.flv._transferCost.end(TRANSFER_EVENT.APPEND)
+          afterAppend()
+        })
+        .catch(async (error) => {
+          this.flv._transferCost.end(TRANSFER_EVENT.APPEND)
+          // The remuxer drained the shared tracks. Replay the copies on the
+          // soft sink and only surface the failure when neither path can play.
+          const fallback = await this._fallbackFromError(
+            error,
+            fallbackTracks?.video,
+            fallbackTracks?.audio
+          )
+          if (!fallback) throw error
+          afterAppend()
+        })
     }
   }
 
@@ -452,7 +520,7 @@ export class BufferService {
    * @private
    * @returns {Promise<import('xgplayer-streaming-shared').MediaSink | null>}
    */
-  async _selectSoftSink(videoTrack, videoExist) {
+  async _selectSoftSink(videoTrack, videoExist, audioTrack) {
     if (!this._sinkManager) return null
     const info = {
       codec: videoTrack?.codec,
@@ -461,10 +529,16 @@ export class BufferService {
     }
     // Remembered so the runtime entry points (`player.forceSoftDecode()`) can be
     // answered without a track in hand.
-    if (info.codec) this._softCodecHint = info
+    if (info.codec) {
+      this._softCodecHint = info
+      this._softTrackHint = copyTrackDescription(videoTrack)
+    }
     if (this._opts.softDecode === true) {
       if (this._sinkManager.canSoftDecodeTrack(info)) {
-        await this._sinkManager.switchToSoft(SinkSwitchReason.FORCED, info)
+        await this._sinkManager.switchToSoft(SinkSwitchReason.FORCED, info, {
+          track: this._softTrackHint,
+          audioTrack
+        })
       } else {
         this._warnSoftDecodeUnavailable(info)
       }
@@ -474,12 +548,20 @@ export class BufferService {
       !this._sinkManager.isSoft
     ) {
       const codec = videoTrack?.codec
-      if (isHevcTrack(videoTrack) && !supportsHevcMse(codec)) {
-        await this._sinkManager.switchToSoft(SinkSwitchReason.UNSUPPORTED, {
-          codec,
-          width: videoTrack.width,
-          height: videoTrack.height
-        })
+      const mseSupported = isHevcTrack(videoTrack)
+        ? supportsHevcMse(codec)
+        : !!codec &&
+          MSE.isSupported(/^video\//i.test(codec) ? codec : `video/mp4;codecs="${codec}"`)
+      if (!mseSupported && this._sinkManager.canSoftDecodeTrack(info)) {
+        await this._sinkManager.switchToSoft(
+          SinkSwitchReason.UNSUPPORTED,
+          {
+            codec,
+            width: videoTrack.width,
+            height: videoTrack.height
+          },
+          { track: this._softTrackHint, audioTrack }
+        )
       }
     }
     return this._sinkManager.soft
@@ -530,12 +612,75 @@ export class BufferService {
    * Switch to software decoding after a runtime decode/append failure.
    * @private
    */
-  async _fallbackFromError(error, videoTrack) {
-    if (!this._sinkManager || this._sinkManager.isSoft) return null
-    return this._sinkManager.handleError(error, {
-      codec: videoTrack?.codec || this._softCodecHint?.codec,
-      width: videoTrack?.width,
-      height: videoTrack?.height
+  async _fallbackFromError(error, videoTrack, audioTrack = null, replay = true) {
+    if (!this._sinkManager) return null
+    const track = videoTrack || this._softTrackHint
+    if (this._sinkManager.isSoft) {
+      return this._replayOnSoft(this._sinkManager.soft, track, audioTrack, replay)
+    }
+    if (!this._fallbackPromise) {
+      this._fallbackPromise = this._sinkManager.handleError(
+        error,
+        {
+          codec: track?.codec || this._softCodecHint?.codec,
+          width: track?.width,
+          height: track?.height
+        },
+        {
+          track,
+          audioTrack: audioTrack || this._fallbackTracks?.audio
+        }
+      )
+      this._fallbackPromise = this._fallbackPromise.finally(() => {
+        this._fallbackPromise = null
+      })
+    }
+    const fallback = await this._fallbackPromise
+    await this._replayOnSoft(
+      fallback,
+      track,
+      audioTrack || this._fallbackTracks?.audio,
+      replay
+    )
+    if (fallback) {
+      try {
+        await this.flv?.media?.play?.()
+      } catch (_error) {
+        // Autoplay policy can still require a user gesture.
+      }
+    }
+    return fallback
+  }
+
+  async _replayOnSoft(fallback, track, audioTrack, replay) {
+    if (!fallback) return null
+    if (replay && track?.samples?.length && !this._replayedTracks.has(track)) {
+      this._replayedTracks.add(track)
+      const append = this._fallbackAppendChain.then(() =>
+        fallback.append(track, audioTrack)
+      )
+      this._fallbackAppendChain = append.catch(() => {})
+      await append
+    }
+    return fallback
+  }
+
+  _onMediaError = () => {
+    const error = this.flv?.media?.error
+    if (!error || !this._sinkManager || this._sinkManager.isSoft) return
+    if (error.code !== 3 && error.code !== 4) return
+    const failure = new Error(
+      error.message ||
+        (error.code === 3 ? 'MEDIA_ERR_DECODE' : 'MEDIA_ERR_SRC_NOT_SUPPORTED')
+    )
+    failure.name = 'MediaError'
+    failure.code = error.code
+    this._fallbackFromError(
+      failure,
+      this._fallbackTracks?.video || this._softTrackHint,
+      this._fallbackTracks?.audio
+    ).catch((fallbackError) => {
+      logger.warn('software decode fallback failed', fallbackError)
     })
   }
 
@@ -556,7 +701,10 @@ export class BufferService {
       this._warnSoftDecodeUnavailable(withCodec)
       return Promise.resolve(null)
     }
-    return this._sinkManager.switchToSoft(reason, withCodec)
+    return this._sinkManager.switchToSoft(reason, withCodec, {
+      track: this._softTrackHint,
+      audioTrack: this._fallbackTracks?.audio || null
+    })
   }
 
   _onFallback(info) {

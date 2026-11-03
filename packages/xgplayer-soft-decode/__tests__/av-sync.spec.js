@@ -53,6 +53,24 @@ describe('createFramePacer', () => {
     expect(pacer.size).toBe(0)
   })
 
+  test('never paints a late frame behind an already presented timestamp', () => {
+    const pacer = createFramePacer({ maxFrameQueue: 0 })
+    pacer.push([frameAt(90000), frameAt(180000)])
+
+    const first = pacer.take(3)
+    expect(first.pts).toBe(2)
+    expect(first.dropped).toBe(1)
+
+    pacer.push([frameAt(135000)])
+    const late = pacer.take(3)
+    expect(late.frame).toBeNull()
+    expect(late.dropped).toBe(1)
+    expect(pacer.consumePresentationBacktracks()).toBe(1)
+
+    pacer.push([frameAt(270000)])
+    expect(pacer.take(3).pts).toBe(3)
+  })
+
   test('waits when the next frame is still in the future', () => {
     const pacer = createFramePacer()
     pacer.push([frameAt(90000)])

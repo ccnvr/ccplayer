@@ -2,7 +2,7 @@
  * Public surface of the software decoding package.
  *
  * Importing the package registers it on `globalThis`, which is how
- * `xgplayer-flv` and `xgplayer-hls` arm their HEVC fallback without taking a
+ * `xgplayer-flv` and `xgplayer-hls` arm their H.264/HEVC fallback without taking a
  * hard dependency on this package. Every internal is exported as well, so an
  * integrator who wants to self-host the wasm, swap the renderer, or drive the
  * decoder outside a player can do it without reaching into `src/`.

@@ -28,15 +28,15 @@ export class HEVC {
     data: Uint8Array,
     hvcC: HEVCDecoderConfiguration | null = {}
   ) {
-    if (data.length < 23) return
+    if (!data || data.length < 23 || data[0] !== 1) return
     hvcC = hvcC || {}
     const nalUnitSize = (data[21] & 3) + 1
 
     let vpsParsed
     let spsParsed
-    const spsArr = []
-    const ppsArr = []
-    const vpsArr = []
+    const spsArr: Uint8Array[] = []
+    const ppsArr: Uint8Array[] = []
+    const vpsArr: Uint8Array[] = []
 
     let offset = 23
     const numOfArrays = data[22]
@@ -45,32 +45,37 @@ export class HEVC {
     let numNalus
     let nalSize
     for (let i = 0; i < numOfArrays; i++) {
+      if (offset + 3 > data.length) return
       nalUnitType = data[offset] & 0x3f
       numNalus = (data[offset + 1] << 8) | data[offset + 2]
 
       offset += 3
 
       for (let j = 0; j < numNalus; j++) {
+        if (offset + 2 > data.length) return
         nalSize = (data[offset] << 8) | data[offset + 1]
         offset += 2
         if (!nalSize) continue
+        if (offset + nalSize > data.length) return
+        const nal = data.subarray(offset, offset + nalSize)
+        if (!HEVC._isNalUnit(nal, nalUnitType)) return
         switch (nalUnitType) {
           case 32:
             {
-              const vps = data.subarray(offset, offset + nalSize)
+              const vps = nal
               if (!vpsParsed) vpsParsed = HEVC.parseVPS(NALu.removeEPB(vps), hvcC)
               vpsArr.push(vps)
             }
             break
           case 33:
             {
-              const sps = data.subarray(offset, offset + nalSize)
+              const sps = nal
               if (!spsParsed) spsParsed = HEVC.parseSPS(NALu.removeEPB(sps), hvcC)
               spsArr.push(sps)
             }
             break
           case 34:
-            ppsArr.push(data.subarray(offset, offset + nalSize))
+            ppsArr.push(nal)
             break
           default:
         }
@@ -78,6 +83,7 @@ export class HEVC {
         offset += nalSize
       }
     }
+    if (offset !== data.length) return
 
     return {
       hvcC,
@@ -87,6 +93,15 @@ export class HEVC {
       vpsArr,
       nalUnitSize
     }
+  }
+
+  static _isNalUnit(unit: Uint8Array, type: number) {
+    return !!(
+      unit &&
+      unit.byteLength > 1 &&
+      (unit[0] & 0x80) === 0 &&
+      ((unit[0] >> 1) & 0x3f) === type
+    )
   }
 
   static parseVPS(unit: Uint8Array, hvcC: HEVCDecoderConfiguration | null = {}) {

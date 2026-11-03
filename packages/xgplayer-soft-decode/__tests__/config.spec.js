@@ -1,10 +1,12 @@
 import {
   DEFAULT_SOFT_DECODE_CODECS,
   DEFAULT_SOFT_DECODE_OPTIONS,
+  DEFAULT_WASM_DECODER_OPTIONS,
   codecFamilyOf,
   getSoftDecodeOptions,
   exceedsSoftResolution,
-  isSoftDecodableCodec
+  isSoftDecodableCodec,
+  resolveWasmDecoderOptions
 } from 'xgplayer-soft-decode'
 
 describe('getSoftDecodeOptions', () => {
@@ -36,12 +38,31 @@ describe('getSoftDecodeOptions', () => {
       DEFAULT_SOFT_DECODE_OPTIONS.maxFrameBytes
     )
   })
+
+  test('enables loss-tolerant FFmpeg decoding by default', () => {
+    expect(DEFAULT_WASM_DECODER_OPTIONS).toEqual({
+      flags: '+output_corrupt',
+      err_detect: 'ignore_err',
+      skip_gray: 'false'
+    })
+    expect(resolveWasmDecoderOptions()).toEqual(DEFAULT_WASM_DECODER_OPTIONS)
+    expect(
+      resolveWasmDecoderOptions({
+        wasmDecoderOptions: { flags: '+custom', threads: '1' }
+      })
+    ).toEqual({
+      flags: '+custom',
+      err_detect: 'ignore_err',
+      skip_gray: 'false',
+      threads: '1'
+    })
+  })
 })
 
 describe('codec capability', () => {
-  test('only ships an HEVC decoder', () => {
-    expect(DEFAULT_SOFT_DECODE_CODECS).toEqual(['hevc'])
-    expect(DEFAULT_SOFT_DECODE_OPTIONS.softDecodeCodecs).toEqual(['hevc'])
+  test('ships H.264 and HEVC decoders', () => {
+    expect(DEFAULT_SOFT_DECODE_CODECS).toEqual(['avc', 'hevc'])
+    expect(DEFAULT_SOFT_DECODE_OPTIONS.softDecodeCodecs).toEqual(['avc', 'hevc'])
   })
 
   test('maps codec strings, mime types and tracks to a family', () => {
@@ -59,12 +80,11 @@ describe('codec capability', () => {
     expect(codecFamilyOf('mp4a.40.2')).toBe('')
   })
 
-  test('declares HEVC decodable and everything else not', () => {
+  test('declares AVC and HEVC decodable and other families not', () => {
     expect(isSoftDecodableCodec('hev1.1.6.L120.90')).toBe(true)
     expect(isSoftDecodableCodec({ codec: 'hvc1.1.6.L93.B0' })).toBe(true)
-    // The regression this guards: `softDecode: true` on H.264 used to install a
-    // sink that can never paint, leaving audio over a black canvas.
-    expect(isSoftDecodableCodec('avc1.64001f')).toBe(false)
+    expect(isSoftDecodableCodec('avc1.64001f')).toBe(true)
+    expect(isSoftDecodableCodec({ codecType: 'AVC' })).toBe(true)
     expect(isSoftDecodableCodec('av01.0.05M.08')).toBe(false)
     expect(isSoftDecodableCodec('')).toBe(false)
     expect(isSoftDecodableCodec(undefined)).toBe(false)
@@ -78,8 +98,8 @@ describe('codec capability', () => {
 
   test('copies the codec list so a caller cannot edit the default', () => {
     const options = getSoftDecodeOptions()
-    options.softDecodeCodecs.push('avc')
-    expect(DEFAULT_SOFT_DECODE_OPTIONS.softDecodeCodecs).toEqual(['hevc'])
+    options.softDecodeCodecs.push('av1')
+    expect(DEFAULT_SOFT_DECODE_OPTIONS.softDecodeCodecs).toEqual(['avc', 'hevc'])
     expect(getSoftDecodeOptions({ softDecodeCodecs: ['avc'] }).softDecodeCodecs).toEqual(['avc'])
   })
 })

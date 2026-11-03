@@ -56,6 +56,13 @@ function readSample(view, byteOffset, step, shift, depth) {
  */
 function packComponent(out, offset, src, linesize, comp, width, height) {
   if (comp.depth === 8 && comp.step === 1 && !comp.shift) {
+    // Tight planar frames are already contiguous. Copy the plane in one call
+    // instead of paying one JS subarray/set pair for every scanline; at 1080p
+    // that removes more than three thousand small operations per picture.
+    if (linesize === width) {
+      out.set(src.subarray(0, width * height), offset)
+      return
+    }
     for (let row = 0; row < height; row++) {
       const from = row * linesize
       out.set(src.subarray(from, from + width), offset + row * width)

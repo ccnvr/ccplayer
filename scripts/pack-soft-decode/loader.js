@@ -17,9 +17,7 @@
  *
  *   <script src="/assets/xgplayer/loader.js" data-js-dir="." data-wasm-dir="."></script>
  */
-;(function (global) {
-  'use strict'
-
+;((global) => {
   var JS_FILES = [
     'xgplayer.min.js',
     'xgplayer-soft-decode.min.js',
@@ -29,7 +27,7 @@
   var CSS_FILES = ['xgplayer.min.css']
   var OWN_TAG_RE = /\/loader\.js([?#]|$)/
 
-  function ownScript () {
+  function ownScript() {
     var doc = global.document
     if (!doc) return null
     var current = doc.currentScript
@@ -45,16 +43,18 @@
   // Resolved while this file is the script being executed: currentScript is only
   // valid synchronously, and the tags injected below would answer too late.
   var OWN = ownScript()
-  var BASE = OWN && OWN.src
-    ? OWN.src.replace(/[^/]*$/, '')
-    : (function () {
-        var doc = global.document
-        var origin = doc && doc.baseURI ? doc.baseURI : global.location && global.location.href
-        return origin ? new URL('./', origin).href : ''
-      })()
+  var BASE =
+    OWN && OWN.src
+      ? OWN.src.replace(/[^/]*$/, '')
+      : (() => {
+          var doc = global.document
+          var origin =
+            doc && doc.baseURI ? doc.baseURI : global.location && global.location.href
+          return origin ? new URL('./', origin).href : ''
+        })()
 
   /** Attribute value -> directory url, relative to this file. */
-  function dir (value, fallback) {
+  function dir(value, fallback) {
     if (!value) return fallback
     var joined
     try {
@@ -66,7 +66,7 @@
     return joined
   }
 
-  function attr (name) {
+  function attr(name) {
     return OWN && OWN.getAttribute ? OWN.getAttribute(name) : null
   }
 
@@ -76,63 +76,72 @@
     wasm: dir(attr('data-wasm-dir'), BASE + 'wasm')
   }
 
-  function loadStyle (href) {
-    return new Promise(function (resolve) {
+  function loadStyle(href) {
+    return new Promise((resolve) => {
       var link = global.document.createElement('link')
       link.rel = 'stylesheet'
       link.href = href
       // A missing stylesheet only costs looks, it must not block playback.
-      link.onload = function () { resolve() }
-      link.onerror = function () { resolve() }
+      link.onload = () => {
+        resolve()
+      }
+      link.onerror = () => {
+        resolve()
+      }
       global.document.head.appendChild(link)
     })
   }
 
-  function loadScript (src) {
-    return new Promise(function (resolve, reject) {
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
       var script = global.document.createElement('script')
       script.src = src
       // async=false keeps execution order for a script appended after parse.
       script.async = false
-      script.onload = function () { resolve() }
-      script.onerror = function () {
+      script.onload = () => {
+        resolve()
+      }
+      script.onerror = () => {
         reject(new Error('[xgplayer-loader] failed to load ' + src))
       }
       global.document.head.appendChild(script)
     })
   }
 
-  function ready () {
+  function ready() {
     return !!(global.Player && global.HlsPlayer && global.FlvPlayer)
   }
 
   var pending = null
 
-  function ensure () {
+  function ensure() {
     if (ready()) return Promise.resolve(api)
     if (pending) return pending
 
-    pending = Promise.all(CSS_FILES.map(function (file) {
-      return loadStyle(ASSETS.css + file)
-    }))
-      .then(function () {
+    pending = Promise.all(CSS_FILES.map((file) => loadStyle(ASSETS.css + file)))
+      .then(() => {
         // Order matters: the soft-decode package only publishes a global, and
         // the hls/flv plugins read it while their plugin instance is built.
-        return JS_FILES.reduce(function (chain, file) {
-          return chain.then(function () { return loadScript(ASSETS.js + file) })
-        }, Promise.resolve())
+        return JS_FILES.reduce(
+          (chain, file) => chain.then(() => loadScript(ASSETS.js + file)),
+          Promise.resolve()
+        )
       })
-      .then(function () {
+      .then(() => {
         if (!ready()) {
-          throw new Error('[xgplayer-loader] player globals are missing, a script was blocked')
+          throw new Error(
+            '[xgplayer-loader] player globals are missing, a script was blocked'
+          )
         }
         if (!global.SoftDecode) {
-          global.console.warn('[xgplayer-loader] soft decode not registered, HEVC stays native')
+          global.console.warn(
+            '[xgplayer-loader] soft decode not registered, video stays native'
+          )
         }
         pending = null
         return api
       })
-      .catch(function (error) {
+      .catch((error) => {
         // Never cache a failure; the next mount may succeed.
         pending = null
         throw error
@@ -141,14 +150,14 @@
   }
 
   /** Pick the streaming plugin from the container extension. */
-  function pluginsFor (url) {
+  function pluginsFor(url) {
     var clean = String(url || '').replace(/[?#].*$/, '')
     if (/\.m3u8$/i.test(clean)) return [global.HlsPlayer]
     if (/\.flv$/i.test(clean)) return [global.FlvPlayer]
     return null
   }
 
-  function withDefaults (opts) {
+  function withDefaults(opts) {
     var source = opts || {}
     var config = {}
     for (var key in source) {
@@ -168,7 +177,7 @@
 
   var api = {
     /** Where the scripts, styles and wasm come from; pass a directory to move them. */
-    assets: function (next) {
+    assets: (next) => {
       if (!next) return Object.assign({}, ASSETS)
       if (next.js) ASSETS.js = dir(next.js, ASSETS.js)
       if (next.css) ASSETS.css = dir(next.css, ASSETS.css)
@@ -176,15 +185,13 @@
       return Object.assign({}, ASSETS)
     },
     /** Directory this file was served from, for hand-written tags. */
-    base: function () { return BASE },
+    base: () => BASE,
     /** Load the scripts only. Resolves to this object. */
     load: ensure,
     /** Load if needed, then build a player. Resolves to the Player instance. */
-    create: function (opts) {
+    create: (opts) => {
       // Defaults are filled after load(): the plugin pick needs the globals.
-      return ensure().then(function () {
-        return new global.Player(withDefaults(opts))
-      })
+      return ensure().then(() => new global.Player(withDefaults(opts)))
     }
   }
 

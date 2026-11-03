@@ -282,8 +282,55 @@ describe('BufferService', () => {
         codec: 'hev1.1.6.L120.90',
         width: undefined,
         height: undefined
+      }, {
+        track: expect.objectContaining({ codec: 'hev1.1.6.L120.90' }),
+        audioTrack: undefined
       })
       expect(flv.emit).not.toHaveBeenCalled()
+    })
+
+    test('forced mode switches for H.264 too', async () => {
+      const { bs, switchToSoft } = makeService(true, () => true)
+
+      await bs._selectSoftSink({ codec: 'avc1.64001f', width: 1920, height: 1080 }, true)
+
+      expect(switchToSoft).toHaveBeenCalledWith(
+        SinkSwitchReason.FORCED,
+        { codec: 'avc1.64001f', width: 1920, height: 1080 },
+        expect.objectContaining({ track: expect.objectContaining({ codec: 'avc1.64001f' }) })
+      )
+    })
+
+    test('runtime error replays the retained H.264 batch on the soft sink', async () => {
+      const { bs } = makeService('auto', () => true)
+      const fallback = { append: jest.fn().mockResolvedValue(undefined) }
+      bs._sinkManager.handleError = jest.fn().mockResolvedValue(fallback)
+      const track = { codec: 'avc1.64001f', samples: [{ pts: 0, units: [] }] }
+      const audio = { codec: 'mp4a.40.2', samples: [] }
+
+      await expect(
+        bs._fallbackFromError(new Error('decode failed'), track, audio)
+      ).resolves.toBe(fallback)
+
+      expect(bs._sinkManager.handleError).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ codec: 'avc1.64001f' }),
+        { track, audioTrack: audio }
+      )
+      expect(fallback.append).toHaveBeenCalledWith(track, audio)
+    })
+
+    test('auto switches H.264 when the platform has no matching MSE decoder', async () => {
+      const { bs, switchToSoft } = makeService('auto', () => true)
+      MSE.isSupported.mockReturnValueOnce(false)
+
+      await bs._selectSoftSink({ codec: 'avc1.64001f' }, true)
+
+      expect(switchToSoft).toHaveBeenCalledWith(
+        SinkSwitchReason.UNSUPPORTED,
+        expect.objectContaining({ codec: 'avc1.64001f' }),
+        expect.anything()
+      )
     })
 
     test('runtime force uses the remembered codec and can be declined', async () => {
@@ -297,6 +344,9 @@ describe('BufferService', () => {
       await bs.fallbackToSoft()
       expect(switchToSoft).toHaveBeenCalledWith(SinkSwitchReason.LOWDECODE, {
         codec: 'hev1.1.6.L120.90'
+      }, {
+        track: null,
+        audioTrack: null
       })
     })
   })

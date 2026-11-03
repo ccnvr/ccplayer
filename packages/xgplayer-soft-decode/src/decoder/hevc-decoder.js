@@ -7,7 +7,12 @@ import {
 } from '@libmedia/avutil'
 import { packFrame } from './frame'
 import { resolveWasmResource } from './libmedia'
-import { buildHevcExtradata, buildHevcPackets, timeBaseOf } from './nalu'
+import {
+  buildCodecExtradata,
+  buildVideoPackets,
+  codecFamilyForTrack,
+  timeBaseOf
+} from './nalu'
 
 /**
  * `AVMEDIA_TYPE_VIDEO` from libavutil.
@@ -20,13 +25,38 @@ import { buildHevcExtradata, buildHevcPackets, timeBaseOf } from './nalu'
 export const AVMEDIA_TYPE_VIDEO = 0
 
 /**
- * `AV_CODEC_ID_HEVC` is positional in libavcodec, so its number does move
+ * FFmpeg codec ids are positional in libavcodec, so their numbers do move
  * between FFmpeg major versions. libmedia pins its wasm build to one FFmpeg
  * revision, which makes the value stable for this package. The upstream enum is
  * a TypeScript `const enum` and therefore vanishes from a JavaScript bundle, so
  * the numbers used here are spelled out instead of imported.
  */
+export const AV_CODEC_ID_H264 = 27
+
 export const AV_CODEC_ID_HEVC = 173
+
+const CODEC_BACKENDS = {
+  avc: {
+    family: 'avc',
+    wasmCodec: 'h264',
+    codecId: AV_CODEC_ID_H264,
+    label: 'H.264'
+  },
+  hevc: {
+    family: 'hevc',
+    wasmCodec: 'hevc',
+    codecId: AV_CODEC_ID_HEVC,
+    label: 'HEVC'
+  }
+}
+
+/**
+ * @param {object} [track]
+ * @returns {{family:'avc'|'hevc',wasmCodec:string,codecId:number,label:string}}
+ */
+export function codecBackendOf(track) {
+  return CODEC_BACKENDS[codecFamilyForTrack(track)]
+}
 
 /** `AVCodecParameterFlags.AV_CODECPAR_FLAG_H26X_ANNEXB`. */
 export const AV_CODECPAR_FLAG_H26X_ANNEXB = 1
@@ -35,23 +65,50 @@ export const AV_CODECPAR_FLAG_H26X_ANNEXB = 1
 export const AV_PKT_FLAG_KEY = 1
 
 /**
- * `AVCodecParameters` for one HEVC track, in the plain shape that
+ * FFmpeg decoder AVOptions for damaged H.26x streams.
+ *
+ * IP cameras and GB28181 proxies routinely expose packet loss as broken NAL
+ * units, missing parameter sets and unresolved references. FFmpeg's default
+ * decoder path may then return EAGAIN/error and omit otherwise useful pictures,
+ * which reaches the canvas as gaps and visible stutter. `output_corrupt` lets
+ * the decoder return those pictures instead of dropping the whole frame, while
+ * `ignore_err` prevents recoverable bitstream errors from aborting the packet.
+ * The existing renderer still receives the frame's decode-error flags, so the
+ * pacing layer can handle badly damaged pictures separately.
+ */
+export const DEFAULT_WASM_DECODER_OPTIONS = Object.freeze({
+  flags: '+output_corrupt',
+  err_detect: 'ignore_err',
+  skip_gray: 'false'
+})
+
+/** Merge caller decoder AVOptions over the loss-tolerant defaults. */
+export function resolveWasmDecoderOptions(options = {}) {
+  return {
+    ...DEFAULT_WASM_DECODER_OPTIONS,
+    ...(options.wasmDecoderOptions || {})
+  }
+}
+
+/**
+ * `AVCodecParameters` for one H.264/HEVC track, in the plain shape that
  * `unserializeAVCodecParameters` writes into wasm memory. Every field is present
  * because the serializer assigns them one by one with no defaults, and the
  * 64 bit members have to be `bigint`.
  *
- * Extradata is Annex B VPS/SPS/PPS, exactly what the demuxer keeps, and the
+ * Extradata is Annex B SPS/PPS for H.264 and VPS/SPS/PPS for HEVC. The
  * `H26X_ANNEXB` flag tells the decoder not to expect AVCC length prefixes.
  *
  * @param {import('xgplayer-transmuxer').VideoTrack} track
  */
-export function buildHevcCodecParSerialize(track) {
+export function buildVideoCodecParSerialize(track) {
+  const backend = codecBackendOf(track)
   const size = (value) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0)
   return {
     codecType: AVMEDIA_TYPE_VIDEO,
-    codecId: AV_CODEC_ID_HEVC,
+    codecId: backend.codecId,
     codecTag: 0,
-    extradata: buildHevcExtradata(track),
+    extradata: buildCodecExtradata(track),
     codedSideData: [],
     format: 0,
     bitrate: 0n,
@@ -81,8 +138,13 @@ export function buildHevcCodecParSerialize(track) {
   }
 }
 
+/** Backwards-compatible HEVC entry point. */
+export function buildHevcCodecParSerialize(track) {
+  return buildVideoCodecParSerialize(track)
+}
+
 /**
- * Create a decoder session for one HEVC track.
+ * Create a decoder session for one H.264 or HEVC track.
  *
  * The session is a thin, stateful wrapper over `WasmVideoDecoder`. It is
  * created lazily on the first video append so a channel that never falls back
@@ -102,15 +164,16 @@ export function buildHevcCodecParSerialize(track) {
  * @param {(decoder: any, parametersPtr: number) => Promise<number>} [args.initDecoder] override for tests
  * @returns {Promise<any>}
  */
-export async function createHevcDecoderSession({
+export async function createVideoDecoderSession({
   track,
   options = {},
   resource,
   initDecoder
 } = {}) {
+  const backend = codecBackendOf(track)
   const resolved = resource
     ? { resource, variant: 'custom', source: 'resource' }
-    : await resolveWasmResource({ ...options, codec: 'hevc' })
+    : await resolveWasmResource({ ...options, codec: backend.wasmCodec })
 
   const timeBase = timeBaseOf(track.timescale)
   const limits = { maxFrameBytes: options.maxFrameBytes }
@@ -136,10 +199,10 @@ export async function createHevcDecoderSession({
     }
   })
 
-  const parametersPtr = unserializeAVCodecParameters(buildHevcCodecParSerialize(track))
+  const parametersPtr = unserializeAVCodecParameters(buildVideoCodecParSerialize(track))
 
-  const open =
-    initDecoder || ((dec, ptr) => dec.open(ptr, 1, options.wasmDecoderOptions || {}))
+  const decoderOptions = resolveWasmDecoderOptions(options)
+  const open = initDecoder || ((dec, ptr) => dec.open(ptr, 1, decoderOptions))
   // libmedia compiles its decoder without `threadModule`, so a threadCount
   // above 1 would reach `wasm_pthread_create` with nothing to spawn. One thread
   // is the only supported setting, and it is also what keeps the decoder usable
@@ -151,7 +214,9 @@ export async function createHevcDecoderSession({
     } catch (_error) {
       // ignore
     }
-    throw new Error(`[xgplayer-soft-decode] HEVC decoder failed to open (code ${ret})`)
+    throw new Error(
+      `[xgplayer-soft-decode] ${backend.label} decoder failed to open (code ${ret})`
+    )
   }
 
   let packetPtr = 0
@@ -167,6 +232,7 @@ export async function createHevcDecoderSession({
     variant: resolved.variant,
     wasmSource: resolved.source,
     resource: resolved.resource,
+    codec: backend.family,
     timeBase,
     /** @returns {boolean} */
     get destroyed() {
@@ -236,7 +302,12 @@ export async function createHevcDecoderSession({
   }
 }
 
+/** Backwards-compatible HEVC name. */
+export function createHevcDecoderSession(args = {}) {
+  return createVideoDecoderSession(args)
+}
+
 /** Convenience for callers that only want the packets of a track. */
 export function packetsOf(track) {
-  return buildHevcPackets(track)
+  return buildVideoPackets(track)
 }

@@ -47,7 +47,7 @@ const makeHarness = ({
     destroy () {}
   }
   const canvas = { style: {}, classList: { contains: () => false } }
-  const calls = { decoded: 0, flush: 0, destroyed: 0 }
+  const calls = { decoded: 0, flush: 0, created: 0, destroyed: 0 }
   const session = {
     async decode (packets) {
       calls.decoded += packets.length
@@ -118,7 +118,10 @@ const makeHarness = ({
     MSE: FakeMSE,
     createCanvas: () => canvas,
     createRenderer: () => renderer,
-    createDecoderSession: async () => session,
+    createDecoderSession: async () => {
+      calls.created++
+      return session
+    },
     getClock: () => media.currentTime,
     requestAnimationFrame: (cb) => {
       rafCallback = cb
@@ -209,7 +212,7 @@ describe('createSoftSinkFactory', () => {
     const factory = createSoftSinkFactory()
     expect(typeof factory.canDecode).toBe('function')
     expect(factory.canDecode({ codec: 'hev1.1.6.L120.90' })).toBe(true)
-    expect(factory.canDecode({ codec: 'avc1.64001f' })).toBe(false)
+    expect(factory.canDecode({ codec: 'avc1.64001f' })).toBe(true)
     expect(factory.canDecode('hvc1.1.6.L93.B0')).toBe(true)
     expect(factory.canDecode(null)).toBe(false)
   })
@@ -226,8 +229,8 @@ describe('SoftSink capabilities', () => {
     const harness = makeHarness()
     expect(harness.sink.canDecode('hev1.1.6.L120.90')).toBe(true)
     expect(harness.sink.canDecode({ codec: 'hvc1.1.6.L93.B0' })).toBe(true)
-    expect(harness.sink.canDecode('avc1.64001f')).toBe(false)
-    expect(harness.sink.canDecode('video/mp4;codecs="avc1.42E01E"')).toBe(false)
+    expect(harness.sink.canDecode('avc1.64001f')).toBe(true)
+    expect(harness.sink.canDecode('video/mp4;codecs="avc1.42E01E"')).toBe(true)
     expect(harness.sink.canDecode(null)).toBe(false)
   })
 
@@ -239,6 +242,40 @@ describe('SoftSink capabilities', () => {
 })
 
 describe('SoftSink', () => {
+  test('prepares an H.264 decoder without consuming the first packet batch', async () => {
+    const harness = makeHarness()
+    const track = withSamples(
+      {
+        ...makeVideoTrack(),
+        codec: 'avc1.64001f',
+        vps: [],
+        sps: [bytes(0x67)],
+        pps: [bytes(0x68)]
+      },
+      [0]
+    )
+
+    await expect(harness.sink.prepare(track)).resolves.toBe(true)
+    expect(track.samples).toHaveLength(1)
+    expect(harness.sink._decoder).toBeTruthy()
+    expect(harness.sink.stats.codec).toBe('avc1.64001f')
+    expect(harness.sink.canDecode(track)).toBe(true)
+  })
+
+  test('keeps the decoder when only the in-band PPS changes', async () => {
+    const harness = makeHarness()
+    const track = withSamples(makeVideoTrack(), [])
+
+    await expect(harness.sink.prepare(track)).resolves.toBe(true)
+    const decoder = harness.sink._decoder
+    track.pps = [bytes(0x68, 1, 2, 3, 4, 5, 6, 7, 8)]
+
+    await expect(harness.sink.prepare(track)).resolves.toBe(true)
+    expect(harness.calls.created).toBe(1)
+    expect(harness.calls.destroyed).toBe(0)
+    expect(harness.sink._decoder).toBe(decoder)
+  })
+
   test('decodes, mirrors the size and paints the due frame on tick', async () => {
     const harness = makeHarness()
     const track = withSamples(makeVideoTrack(), [0, 3000])
@@ -265,6 +302,25 @@ describe('SoftSink', () => {
     await expect(harness.sink.append(track, null)).resolves.toBeUndefined()
     expect(harness.sink.lastError).toBeInstanceOf(Error)
     expect(harness.sink.lastError.message).toBe('wasm boom')
+  })
+
+  test('restores the playhead after a hardware-to-software swap', async () => {
+    const harness = makeHarness()
+    harness.sink.setPlaybackState({
+      currentTime: 12.5,
+      paused: true,
+      playbackRate: 1.25,
+      volume: 0.5,
+      muted: true
+    })
+    harness.media.readyState = 1
+
+    await harness.sink.append(withSamples(makeVideoTrack(), [1125000]), null)
+
+    expect(harness.media.currentTime).toBe(12.5)
+    expect(harness.media.playbackRate).toBe(1.25)
+    expect(harness.media.volume).toBe(0.5)
+    expect(harness.media.muted).toBe(true)
   })
 
   test('endOfStream drains the decoder, flushes the pacer and ends audio', async () => {

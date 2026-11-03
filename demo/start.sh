@@ -3,31 +3,39 @@ set -e
 cd "$(dirname "$0")"
 
 echo "=============================="
-echo " xgplayer HEVC 软解 Demo"
+echo " xgplayer H.264 / H.265 软解 Demo"
 echo "=============================="
 
-# 1. 检查/拷贝 JS/CSS 构建产物
-if [ ! -f "umd/xgplayer.min.js" ]; then
-  echo "🔧 拷贝构建产物到 demo/umd/ ..."
-  mkdir -p umd
-  if [ -f "../packages/xgplayer/dist/index.min.js" ]; then
-    cp ../packages/xgplayer/dist/index.min.js umd/xgplayer.min.js
-    cp ../packages/xgplayer/dist/index.min.css umd/xgplayer.min.css
-    cp ../packages/xgplayer-soft-decode/dist/index.min.js umd/xgplayer-soft-decode.min.js
-    cp ../packages/xgplayer-hls/dist/index.min.js umd/xgplayer-hls.min.js
-    cp ../packages/xgplayer-flv/dist/index.min.js umd/xgplayer-flv.min.js
-    echo "✅ 拷贝完成"
-  else
-    echo "❌ 构建产物不存在，请先执行:"
-    echo "   cd .. && yarn && yarn build:all"
-    exit 1
+# 1. 始终使用最新构建产物，避免 demo 残留旧 JS/CSS。
+echo "🔧 拷贝最新构建产物到 demo/umd/ ..."
+mkdir -p umd
+if [ -f "../packages/xgplayer/dist/index.min.js" ]; then
+  cp ../packages/xgplayer/dist/index.min.js umd/xgplayer.min.js
+  cp ../packages/xgplayer/dist/index.min.css umd/xgplayer.min.css
+  cp ../packages/xgplayer-soft-decode/dist/index.min.js umd/xgplayer-soft-decode.min.js
+  cp ../packages/xgplayer-hls/dist/index.min.js umd/xgplayer-hls.min.js
+  cp ../packages/xgplayer-flv/dist/index.min.js umd/xgplayer-flv.min.js
+  if [ -f "../packages/xgplayer-mp4-new/dist/index.min.js" ]; then
+    cp ../packages/xgplayer-mp4-new/dist/index.min.js umd/xgplayer-mp4.min.js
   fi
+  echo "✅ JS/CSS 已更新"
+else
+  echo "❌ 构建产物不存在，请先执行:"
+  echo "   cd .. && yarn && yarn build:all"
+  exit 1
 fi
 
-# 2. 检查/下载 wasm 文件
+# 2. 检查完整能力阶梯：H.264 + H.265 的 simd/atomic/baseline。
 WASM_DIR="wasm/decode"
-if [ ! -f "$WASM_DIR/hevc-simd.wasm" ]; then
-  echo "🔧 下载 wasm 软解文件 ..."
+WASM_FILES="h264-simd.wasm h264-atomic.wasm h264.wasm hevc-simd.wasm hevc-atomic.wasm hevc.wasm"
+MISSING_WASM=0
+for file in $WASM_FILES; do
+  if [ ! -f "$WASM_DIR/$file" ]; then
+    MISSING_WASM=1
+  fi
+done
+if [ "$MISSING_WASM" -eq 1 ]; then
+  echo "🔧 补齐 wasm 软解文件 ..."
   bash ../scripts/download-wasm.sh "$WASM_DIR"
 fi
 

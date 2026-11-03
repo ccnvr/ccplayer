@@ -1,9 +1,9 @@
 /**
- * libmedia wasm resource loading for the HEVC software decoder.
+ * libmedia wasm resource loading for the H.264/HEVC software decoder.
  *
  * `@libmedia/avcodec` ships the JS glue on npm but the FFmpeg wasm binaries are
  * only published in the libmedia release tree, so the default here is a pinned
- * jsDelivr mirror of `dist/decode/hevc*.wasm`. Nothing is fetched at import
+ * jsDelivr mirror of `dist/decode/h264*.wasm` and `hevc*.wasm`. Nothing is fetched at import
  * time: `resolveWasmResource` runs on the first real fallback, and every part of
  * the lookup is overridable (`wasmBaseUrl`, `decoderWasmUrl`, `wasmBytes`,
  * `wasmModule`, `loadWasm`, `fetchImpl`), so an integrator can serve the

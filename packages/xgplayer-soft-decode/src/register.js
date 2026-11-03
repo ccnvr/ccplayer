@@ -2,8 +2,8 @@
  * The assembled package api plus the global registration helper.
  *
  * `xgplayer-flv` and `xgplayer-hls` refuse to import this package, because a
- * player that never needs HEVC software decoding has no business downloading a
- * wasm binary. They find the sink factory through a global instead, so the
+ * player that never needs software decoding has no business downloading a wasm
+ * binary. They find the sink factory through a global instead, so the
  * object built here is what a page sees as `SoftDecode` / `XGPlayerSoftDecode`.
  *
  * This module is pure: the automatic registration lives in `index.js`, the file

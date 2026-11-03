@@ -12,6 +12,7 @@ import { reasonFromError, SinkKind, SinkSwitchReason } from './media-sink'
 export class SinkManager {
   _sink = null
   _fallbackInfo = null
+  _switchPromise = null
   /**
    * Last duration the player asked for. Kept here because a `durationchange`
    * can arrive before the first append, and the soft sink that has to carry it
@@ -168,63 +169,105 @@ export class SinkManager {
    * @param {object} [info] `{codec, width, height}`
    * @returns {Promise<import('./media-sink').MediaSink | null>}
    */
-  async switchToSoft(reason = SinkSwitchReason.FORCED, info = {}) {
+  async switchToSoft(reason = SinkSwitchReason.FORCED, info = {}, source = {}) {
     if (this.isSoft) return this._sink
     if (!this.canSoftDecode) return null
     // Declining leaves the current sink in place, which is the whole point:
     // `previous.destroy()` below cannot be undone.
     if (!this.canSoftDecodeTrack(info)) return null
 
-    const previous = this._sink
-    // The factory is allowed to be async (e.g. lazily importing the wasm
-    // decoder package) so resolve it before swapping the active sink.
-    const softSink = await this._createSoftSink({
-      reason,
-      info,
-      media: this._media,
-      previous
-    })
-    if (!softSink) return null
+    if (this._switchPromise) return this._switchPromise
 
-    this._sink = softSink
-    this._fallbackInfo = {
-      reason,
-      from: SinkKind.MSE,
-      to: SinkKind.SOFT,
-      ...info
-    }
-    // The outgoing MSE held the duration; the new sink needs the same number or
-    // the timeline collapses to `00:00` the moment decoding switches.
-    if (this._duration !== null) {
-      try {
-        await softSink.updateDuration(this._duration)
-      } catch (_error) {
-        // A sink that cannot report a duration still plays; the append path is
-        // what matters here.
+    this._switchPromise = (async () => {
+      const previous = this._sink
+      // The factory is allowed to be async (e.g. lazily importing the wasm
+      // decoder package) so resolve it before swapping the active sink.
+      const mediaState = this._media
+        ? {
+            currentTime: Number.isFinite(this._media.currentTime)
+              ? this._media.currentTime
+              : 0,
+            paused: this._media.paused !== false,
+            playbackRate: this._media.playbackRate,
+            volume: this._media.volume,
+            muted: this._media.muted
+          }
+        : null
+      const softSink = await this._createSoftSink({
+        reason,
+        info,
+        media: this._media,
+        previous,
+        track: source.track || null,
+        audioTrack: source.audioTrack || null
+      })
+      if (!softSink) return null
+      if (mediaState && typeof softSink.setPlaybackState === 'function') {
+        softSink.setPlaybackState(mediaState)
       }
-    }
-    if (typeof this._onFallback === 'function') {
-      try {
-        this._onFallback(this._fallbackInfo)
-      } catch (_error) {
-        // A failing listener must not abort the switch itself.
-      }
-    }
 
-    if (previous && previous !== softSink) {
-      try {
-        await previous.destroy()
-      } catch (_error) {
-        // The MSE sink is being thrown away anyway.
+      // A decoder that cannot even open must not retire the still-live sink.
+      // The soft package implements this hook; injected sinks remain
+      // compatible because the capability is optional.
+      if (typeof softSink.prepare === 'function') {
+        try {
+          await softSink.prepare(source.track || null)
+        } catch (error) {
+          try {
+            await softSink.destroy()
+          } catch (_error) {
+            // ignore teardown of a sink that never became active
+          }
+          throw error
+        }
       }
+
+      this._sink = softSink
+      this._fallbackInfo = {
+        reason,
+        from: SinkKind.MSE,
+        to: SinkKind.SOFT,
+        ...info
+      }
+      // The outgoing MSE held the duration; the new sink needs the same number
+      // or the timeline collapses to `00:00` the moment decoding switches.
+      if (this._duration !== null) {
+        try {
+          await softSink.updateDuration(this._duration)
+        } catch (_error) {
+          // A sink that cannot report a duration still plays; the append path is
+          // what matters here.
+        }
+      }
+      if (typeof this._onFallback === 'function') {
+        try {
+          this._onFallback(this._fallbackInfo)
+        } catch (_error) {
+          // A failing listener must not abort the switch itself.
+        }
+      }
+
+      if (previous && previous !== softSink) {
+        try {
+          await previous.destroy()
+        } catch (_error) {
+          // The MSE sink is being thrown away anyway.
+        }
+      }
+      return softSink
+    })()
+
+    try {
+      return await this._switchPromise
+    } finally {
+      this._switchPromise = null
     }
-    return softSink
   }
 
   /** Switch to soft decoding because an append/media error was observed. */
-  handleError(error, info = {}) {
+  handleError(error, info = {}, source = {}) {
     const message = error?.message || error?.name || (error && String(error)) || ''
-    return this.switchToSoft(reasonFromError(error), { ...info, message })
+    return this.switchToSoft(reasonFromError(error), { ...info, message }, source)
   }
 
   async destroy() {

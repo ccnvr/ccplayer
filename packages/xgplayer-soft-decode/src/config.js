@@ -12,8 +12,9 @@
  *   created; `false` keeps decoding on the main thread
  * @property {'canvas'} [renderer] painter to use
  * @property {number} [maxSoftResolution] height above which software decoding
- *   can be declined. `0`, the default, means no limit: a browser without HEVC
- *   MSE has no better option at 1440p, and refusing would black the screen.
+ *   can be declined. `0`, the default, means no limit: a browser without a
+ *   matching MSE decoder has no better option above the configured size, and
+ *   refusing would black the screen.
  * @property {boolean} [dropLateFrames] shed frames that fall behind the clock
  * @property {number} [lateFrameThreshold] seconds a frame may trail the clock
  * @property {number} [maxFrameQueue] decoded frames held in memory
@@ -41,14 +42,15 @@
  * @property {number} [silentFillAhead] seconds of silent clock kept ahead of
  *   the newest appended picture, so the element never reads past its buffer
  * @property {HTMLCanvasElement|null} [canvas] caller supplied paint target
- * @property {string} [wasmBaseUrl] origin of `decode/hevc*.wasm`
+ * @property {string} [wasmBaseUrl] origin of `decode/h264*.wasm` and `hevc*.wasm`
  * @property {string} [decoderWasmUrl] one explicit binary, skips the ladder
  * @property {Uint8Array|ArrayBuffer|null} [wasmBytes] binary without any network
  * @property {any} [wasmModule] an already compiled `WebAssemblyResource`
  * @property {'auto'|'simd'|'atomic'|'baseline'|'64'} [wasmVariant] ladder head
  * @property {(options: SoftDecodeOption) => any} [loadWasm] custom loader
  * @property {typeof fetch} [fetchImpl] custom fetch, used for CSP/`file:` hosts
- * @property {object|null} [wasmDecoderOptions] passed to `WasmVideoDecoder.open`
+ * @property {object|null} [wasmDecoderOptions] AVOptions merged over the
+ *   corruption-tolerant defaults passed to `WasmVideoDecoder.open`
  * @property {Function|null} [createDecoderSession] full decoder replacement
  * @property {(() => Worker)|null} [decoderWorkerFactory] custom worker
  * @property {string} [decoderWorkerUrl] url of the bundled `decoder.worker.js`
@@ -91,15 +93,13 @@ export const DEFAULT_TIMELINE_JUMP_THRESHOLD = 1
 /**
  * Codec families this build can actually decode.
  *
- * The wasm ladder in `decoder/libmedia.js` only fetches `hevc*.wasm`, and the
- * session only knows `AV_CODEC_ID_HEVC`, so this is the list the HLS/FLV layer
- * consults before it hands a stream over. `softDecode: true` therefore means
- * "force software decoding where a software decoder exists"; an H.264 stream
- * keeps the platform decoder instead of landing on a canvas nobody can paint.
- * Adding an AVC/AV1 wasm decoder later is a matter of appending its family here
- * and extending the decoder table.
+ * The session maps AVC to `h264*.wasm` and HEVC to `hevc*.wasm`. This list is
+ * the contract the HLS/FLV layer consults before it hands a stream over.
+ * `softDecode: true` therefore means "force software decoding where a software
+ * decoder exists"; AV1/VVC keep the platform decoder until their backends are
+ * implemented.
  */
-export const DEFAULT_SOFT_DECODE_CODECS = ['hevc']
+export const DEFAULT_SOFT_DECODE_CODECS = ['avc', 'hevc']
 
 /**
  * Codec families understood by {@link codecFamilyOf}, in match order.
@@ -117,7 +117,9 @@ const CODEC_FAMILIES = [
   {
     family: 'avc',
     test: (codec) =>
-      /(?:^|[;:="'\s])(avc1|avc3|avc4)\b/i.test(codec) || /h\.?264/i.test(codec)
+      /(?:^|[;:="'\s])(avc1|avc3|avc4)\b/i.test(codec) ||
+      /h\.?264/i.test(codec) ||
+      /\bavc\b/i.test(codec)
   },
   { family: 'av1', test: (codec) => /(?:^|[;:="'\s])av01\b/i.test(codec) },
   {

@@ -1,6 +1,6 @@
 import Player from '../../packages/xgplayer/src'
 import FlvPlayer from '../../packages/xgplayer-flv/src'
-// Registers globalThis.XGPlayerSoftDecode, which arms the wasm HEVC fallback.
+// Registers globalThis.XGPlayerSoftDecode, which arms the H.264/HEVC fallback.
 import '../../packages/xgplayer-soft-decode/src'
 
 // localStorage.setItem('xgd', 1)
@@ -27,20 +27,34 @@ function defaultOpt() {
   }
 }
 var cachedOpt = localStorage.getItem('xg:test:flv:opt')
-try { cachedOpt = JSON.parse(cachedOpt) } catch (error) { cachedOpt = undefined }
-var opts = Object.assign({
-  // url: 'https://1011.hlsplay.aodianyun.com/demo/game.flv',
-  url: 'https://pull-flv-l1.douyincdn.com/stage/stream-399911386870710302_ld.flv?keeptime=00093a80&wsSecret=84c8c84e064fb6c6aaad6ec54c5c8247&wsTime=63315a10&abr_pts=1950715',
-}, defaultOpt(), cachedOpt)
+try {
+  cachedOpt = JSON.parse(cachedOpt)
+} catch (error) {
+  cachedOpt = undefined
+}
+var opts = Object.assign(
+  {
+    // url: 'https://1011.hlsplay.aodianyun.com/demo/game.flv',
+    url: 'https://pull-flv-l1.douyincdn.com/stage/stream-399911386870710302_ld.flv?keeptime=00093a80&wsSecret=84c8c84e064fb6c6aaad6ec54c5c8247&wsTime=63315a10&abr_pts=1950715'
+  },
+  defaultOpt(),
+  cachedOpt
+)
 // Query params win over localStorage, so one case can be shared by link or
 // driven from a script: ?url=...&softDecodeMode=true&autoplay=true&isLive=false
 // The wasm request is `softDecodeMode`; `flv.softDecode` stays reserved for the
 // legacy external soft video element.
-;(function () {
+;(() => {
   var params = new URLSearchParams(window.location.search)
   if (!params.toString()) return
-  var flags = { autoplay: 1, autoplayMuted: 1, isLive: 1, seamlesslyReload: 1, manualLoad: 1 }
-  Object.keys(flags).forEach(function (key) {
+  var flags = {
+    autoplay: 1,
+    autoplayMuted: 1,
+    isLive: 1,
+    seamlesslyReload: 1,
+    manualLoad: 1
+  }
+  Object.keys(flags).forEach((key) => {
     var value = params.get(key)
     if (value === null) return
     opts[key] = value !== 'false' && value !== '0'
@@ -52,11 +66,11 @@ var opts = Object.assign({
   else if (soft) opts.softDecodeMode = soft
   var patch = {}
   var texts = ['wasmBaseUrl', 'decoderWasmUrl', 'decoderWorkerUrl']
-  texts.forEach(function (key) {
+  texts.forEach((key) => {
     if (params.get(key)) patch[key] = params.get(key)
   })
   var booleans = { openLog: 1, worker: 1 }
-  Object.keys(booleans).forEach(function (key) {
+  Object.keys(booleans).forEach((key) => {
     var value = params.get(key)
     if (value === null) return
     patch[key] = value !== 'false' && value !== '0'
@@ -69,16 +83,18 @@ var testPoint = Number(localStorage.getItem('xg:test:flv:point'))
 
 if (isNaN(testPoint)) testPoint = 0
 
-window.onload = function () {
+window.onload = () => {
   // The manual-load test point feeds a pre-fetched Response into loadSource,
   // so it has to be a response for the url that is actually going to play.
   // A ws:// url has no fetch response: the WebSocket transport streams it.
   if (opts.manualLoad && opts.url && !/^wss?:\/\//i.test(opts.url)) {
-    fetch(opts.url).then(res => {
-      window.streamRes = res
-    }).catch(() => {
-      window.streamRes = null
-    })
+    fetch(opts.url)
+      .then((res) => {
+        window.streamRes = res
+      })
+      .catch(() => {
+        window.streamRes = null
+      })
   }
   var dTestPoint = document.getElementById('test-point')
   var dTestPointDesc = document.getElementById('test-point-desc')
@@ -129,23 +145,24 @@ window.onload = function () {
   dTestPoint.selectedIndex = testPoint
   dsOption.innerHTML = '<pre>' + JSON.stringify(opts, null, 2) + '</pre>'
 
-  function inp(d) { return d.getElementsByTagName('input')[0] }
+  function inp(d) {
+    return d.getElementsByTagName('input')[0]
+  }
 
   var player
 
   function updateOpts(key, value, type) {
     if (type === 'object') {
       try {
-        value = (new Function('x', 'return ' + value))()
-      } catch (error) { }
+        value = new Function('x', 'return ' + value)()
+      } catch (error) {}
     }
 
-    if(type === 'number') {
+    if (type === 'number') {
       opts[key] = Number(value)
-    }else{
+    } else {
       opts[key] = value
     }
-
 
     localStorage.setItem('xg:test:flv:opt', JSON.stringify(opts))
     dsOption.innerHTML = '<pre>' + JSON.stringify(opts, null, 2) + '</pre>'
@@ -160,7 +177,7 @@ window.onload = function () {
   }
   function updateSoftDecodeOptions(patch) {
     var merged = Object.assign({}, softOpts(), patch)
-    Object.keys(merged).forEach(function (key) {
+    Object.keys(merged).forEach((key) => {
       if (merged[key] === '' || merged[key] === false) delete merged[key]
     })
     updateOpts('softDecodeOptions', merged)
@@ -181,14 +198,14 @@ window.onload = function () {
         isLive: opts.isLive,
         autoplay: opts.autoplay,
         autoplayMuted: opts.autoplayMuted,
-        onSoftDecodeFallback: function (info) {
+        onSoftDecodeFallback: (info) => {
           console.warn('[soft-decode] fallback', info)
         },
         flv: {
           // streamRes: window.streamRes,
           ...opts
         }
-      });
+      })
       player.once('ready', () => {
         if (player.config.flv.manualLoad) {
           player.plugins.flv.loadSource(player.config.url, window.streamRes)
@@ -213,97 +230,161 @@ window.onload = function () {
         }
         try {
           value = JSON.stringify(value)
-        } catch (error) {
-        }
+        } catch (error) {}
         var record = document.createElement('div')
-        record.innerHTML = '<div class="mb-2"><span class="text-base pr-2 bg-green-500 text-white">' + name + ' / ' + player.video.currentTime + '</span>' + value + '</div>'
+        record.innerHTML =
+          '<div class="mb-2"><span class="text-base pr-2 bg-green-500 text-white">' +
+          name +
+          ' / ' +
+          player.video.currentTime +
+          '</span>' +
+          value +
+          '</div>'
         container.prepend(record)
       }
 
-      player.on('loadstart', function (event) { pushEvent('loadstart', event) })
-      player.on('loadeddata', function (event) { pushEvent('loadeddata', event) })
-      player.on('play', function (event) { pushEvent('play', event) })
-      player.on('pause', function (event) { pushEvent('pause', event) })
-      player.on('ended', function (event) { pushEvent('ended', event) })
-      player.on('autoplay_was_prevented', function (event) { pushEvent('autoplay_was_prevented', event) })
-      player.on('playing', function (event) { pushEvent('playing', event) })
-      player.on('seeking', function (event) { pushEvent('seeking', event) })
-      player.on('seeked', function (event) { pushEvent('seeked', event) })
-      player.on('waiting', function (event) { pushEvent('waiting', event) })
-      player.on('canplay', function (event) { pushEvent('canplay', event) })
-      player.on('durationchange', function (event) { pushEvent('durationchange', event) })
-      player.on('ready', function (event) { pushEvent('ready', event) })
-      player.on('complete', function (event) { pushEvent('complete', event) })
-      player.on('urlchange', function (event) { pushEvent('urlchange', event) })
-      player.on('destroy', function (event) { pushEvent('destroy', event) })
-      player.on('replay', function (event) { pushEvent('replay', event) })
-      player.on('retry', function (event) { pushEvent('retry', event) })
-      player.on('core_event', function (event) { pushEvent(event.eventName, event) })
-      player.on('error', function (event) { pushEvent(event.errorType, event, dlError) })
+      player.on('loadstart', (event) => {
+        pushEvent('loadstart', event)
+      })
+      player.on('loadeddata', (event) => {
+        pushEvent('loadeddata', event)
+      })
+      player.on('play', (event) => {
+        pushEvent('play', event)
+      })
+      player.on('pause', (event) => {
+        pushEvent('pause', event)
+      })
+      player.on('ended', (event) => {
+        pushEvent('ended', event)
+      })
+      player.on('autoplay_was_prevented', (event) => {
+        pushEvent('autoplay_was_prevented', event)
+      })
+      player.on('playing', (event) => {
+        pushEvent('playing', event)
+      })
+      player.on('seeking', (event) => {
+        pushEvent('seeking', event)
+      })
+      player.on('seeked', (event) => {
+        pushEvent('seeked', event)
+      })
+      player.on('waiting', (event) => {
+        pushEvent('waiting', event)
+      })
+      player.on('canplay', (event) => {
+        pushEvent('canplay', event)
+      })
+      player.on('durationchange', (event) => {
+        pushEvent('durationchange', event)
+      })
+      player.on('ready', (event) => {
+        pushEvent('ready', event)
+      })
+      player.on('complete', (event) => {
+        pushEvent('complete', event)
+      })
+      player.on('urlchange', (event) => {
+        pushEvent('urlchange', event)
+      })
+      player.on('destroy', (event) => {
+        pushEvent('destroy', event)
+      })
+      player.on('replay', (event) => {
+        pushEvent('replay', event)
+      })
+      player.on('retry', (event) => {
+        pushEvent('retry', event)
+      })
+      player.on('core_event', (event) => {
+        pushEvent(event.eventName, event)
+      })
+      player.on('error', (event) => {
+        pushEvent(event.errorType, event, dlError)
+      })
     }
   }
 
-  function highlight (d) {d.classList.add('bg-yellow-300')}
-  function show(d, h) { d.style.display = 'block'; if (h) highlight(d) }
+  function highlight(d) {
+    d.classList.add('bg-yellow-300')
+  }
+  function show(d, h) {
+    d.style.display = 'block'
+    if (h) highlight(d)
+  }
 
   var logFilter
   var desc = ''
   switch (testPoint) {
-    case 0: {
-      show(doAutoplay)
-      show(doAutoplayMuted)
-      show(doSeamlesslyReload)
-      show(doLoadTimeout)
-      show(doRetryCount)
-      show(doRetryDelay)
-      show(doAnalyzeDuration)
-      show(doFetchOptions)
-      show(doBufferBehind)
-      show(doMaxJumpDistance)
-      show(doTargetLatency)
-      show(doMaxLatency)
-      show(doDisconnectTime)
-      show(doMaxReaderInterval)
-    }
-      break;
-    case 1: {
-      desc = '设置高亮四个参数。<br>查看"开发者工具"的Network面板是否进行相应次数的重试<br>查看“日志”是否触发相应次数的重试事件“core.loadretry”、请求开始“core.loadstart”和请求完成“core.loadcomplete”'
-      desc += '<br>拉流最大探测时间: 对于存在音、视频标识，但是一直拉取不到音、视频数据的case, 拉流数据超过设置的时长后当做无音频或者无视频起播'
-      show(doLoadTimeout, true)
-      show(doRetryCount, true)
-      show(doRetryDelay, true)
-      show(doAnalyzeDuration, true)
-      highlight(dlEvent)
-      logFilter = function (name) {
-        return name === 'core.loadretry' || name === 'core.loadcomplete' || name === 'core.loadstart'
+    case 0:
+      {
+        show(doAutoplay)
+        show(doAutoplayMuted)
+        show(doSeamlesslyReload)
+        show(doLoadTimeout)
+        show(doRetryCount)
+        show(doRetryDelay)
+        show(doAnalyzeDuration)
+        show(doFetchOptions)
+        show(doBufferBehind)
+        show(doMaxJumpDistance)
+        show(doTargetLatency)
+        show(doMaxLatency)
+        show(doDisconnectTime)
+        show(doMaxReaderInterval)
       }
-    }
-      break;
-    case 2: {
-      desc = '设置高亮参数，并观察状态区域中的“当前时间之前缓存时长”是否与设置的值差不多（允许一定的误差）'
-      show(doBufferBehind, true)
-      highlight(dsBuffer)
-    }
-      break;
-    case 3: {
-      desc = '设置高亮两个参数，观察视频是否自动播放(自动播放失败，点击播放按钮可以正常播放)，如果是静音自动播放则必须自动播放成功'
-      show(doAutoplay, true)
-      show(doAutoplayMuted, true)
-    }
-      break;
-    case 4: {
-      desc = '点击 API 方法中的 “切换url” 和 “设置url” 按钮，观察是否切换视频成功，并且可以播放，暂停'
-      dbSwitchUrl.style.background="rgb(245, 158, 11)"
-      dbSetUrl.style.background="rgb(245, 158, 11)"
-    }
-      break;
-    case 5: {
-      desc = '设置该参数，然后在直播中暂停，等待设置该参数差不多的时间，然后点播放按钮，观察直播是否拉流（出现黑屏）。等待小于该时间点播放可以连续播放不会重新拉流（不黑屏）' +
-      '<br> 如果设置了无缝重拉流则不会黑屏'
-      show(doDisconnectTime, true)
-      show(doSeamlesslyReload, true)
-    }
-      break;
+      break
+    case 1:
+      {
+        desc =
+          '设置高亮四个参数。<br>查看"开发者工具"的Network面板是否进行相应次数的重试<br>查看“日志”是否触发相应次数的重试事件“core.loadretry”、请求开始“core.loadstart”和请求完成“core.loadcomplete”'
+        desc +=
+          '<br>拉流最大探测时间: 对于存在音、视频标识，但是一直拉取不到音、视频数据的case, 拉流数据超过设置的时长后当做无音频或者无视频起播'
+        show(doLoadTimeout, true)
+        show(doRetryCount, true)
+        show(doRetryDelay, true)
+        show(doAnalyzeDuration, true)
+        highlight(dlEvent)
+        logFilter = (name) =>
+          name === 'core.loadretry' ||
+          name === 'core.loadcomplete' ||
+          name === 'core.loadstart'
+      }
+      break
+    case 2:
+      {
+        desc =
+          '设置高亮参数，并观察状态区域中的“当前时间之前缓存时长”是否与设置的值差不多（允许一定的误差）'
+        show(doBufferBehind, true)
+        highlight(dsBuffer)
+      }
+      break
+    case 3:
+      {
+        desc =
+          '设置高亮两个参数，观察视频是否自动播放(自动播放失败，点击播放按钮可以正常播放)，如果是静音自动播放则必须自动播放成功'
+        show(doAutoplay, true)
+        show(doAutoplayMuted, true)
+      }
+      break
+    case 4:
+      {
+        desc =
+          '点击 API 方法中的 “切换url” 和 “设置url” 按钮，观察是否切换视频成功，并且可以播放，暂停'
+        dbSwitchUrl.style.background = 'rgb(245, 158, 11)'
+        dbSetUrl.style.background = 'rgb(245, 158, 11)'
+      }
+      break
+    case 5:
+      {
+        desc =
+          '设置该参数，然后在直播中暂停，等待设置该参数差不多的时间，然后点播放按钮，观察直播是否拉流（出现黑屏）。等待小于该时间点播放可以连续播放不会重新拉流（不黑屏）' +
+          '<br> 如果设置了无缝重拉流则不会黑屏'
+        show(doDisconnectTime, true)
+        show(doSeamlesslyReload, true)
+      }
+      break
   }
   dTestPointDesc.innerHTML = desc
 
@@ -325,30 +406,74 @@ window.onload = function () {
   inp(doSoftWorker).checked = softOpts().worker === true
   inp(doSoftLog).checked = !!softOpts().openLog
   inp(doSoftWasmBase).value = softOpts().wasmBaseUrl || ''
-  doSoftDecode.value = opts.softDecodeMode === false ? 'false' : opts.softDecodeMode === true ? 'true' : 'auto'
+  doSoftDecode.value =
+    opts.softDecodeMode === false
+      ? 'false'
+      : opts.softDecodeMode === true
+        ? 'true'
+        : 'auto'
 
-  inp(doUrl).onchange = function () { updateOpts('url', this.value, 'string') }
-  inp(doAutoplay).onchange = function () { updateOpts('autoplay', this.checked) }
-  inp(doAutoplayMuted).onchange = function () { updateOpts('autoplayMuted', this.checked) }
-  inp(doSeamlesslyReload).onchange = function () { updateOpts('seamlesslyReload', this.checked) }
-  inp(doLoadTimeout).onchange = function () { updateOpts('loadTimeout', this.value, 'number') }
-  inp(doRetryCount).onchange = function () { updateOpts('retryCount', this.value, 'number') }
-  inp(doRetryDelay).onchange = function () { updateOpts('retryDelay', this.value, 'number') }
-  inp(doAnalyzeDuration).onchange = function () { updateOpts('analyzeDuration', this.value, 'number') }
-  inp(doFetchOptions).onchange = function () { updateOpts('fetchOptions', this.value, 'object') }
-  inp(doBufferBehind).onchange = function () { updateOpts('bufferBehind', this.value, 'number') }
-  inp(doMaxJumpDistance).onchange = function () { updateOpts('maxJumpDistance', this.value, 'number') }
-  inp(doTargetLatency).onchange = function () { updateOpts('targetLatency', this.value, 'number') }
-  inp(doMaxLatency).onchange = function () { updateOpts('maxLatency', this.value, 'number') }
-  inp(doDisconnectTime).onchange = function () { updateOpts('disconnectTime', this.value, 'number') }
-  inp(doMaxReaderInterval).onchange = function () { updateOpts('maxReaderInterval', this.value, 'number') }
+  inp(doUrl).onchange = function () {
+    updateOpts('url', this.value, 'string')
+  }
+  inp(doAutoplay).onchange = function () {
+    updateOpts('autoplay', this.checked)
+  }
+  inp(doAutoplayMuted).onchange = function () {
+    updateOpts('autoplayMuted', this.checked)
+  }
+  inp(doSeamlesslyReload).onchange = function () {
+    updateOpts('seamlesslyReload', this.checked)
+  }
+  inp(doLoadTimeout).onchange = function () {
+    updateOpts('loadTimeout', this.value, 'number')
+  }
+  inp(doRetryCount).onchange = function () {
+    updateOpts('retryCount', this.value, 'number')
+  }
+  inp(doRetryDelay).onchange = function () {
+    updateOpts('retryDelay', this.value, 'number')
+  }
+  inp(doAnalyzeDuration).onchange = function () {
+    updateOpts('analyzeDuration', this.value, 'number')
+  }
+  inp(doFetchOptions).onchange = function () {
+    updateOpts('fetchOptions', this.value, 'object')
+  }
+  inp(doBufferBehind).onchange = function () {
+    updateOpts('bufferBehind', this.value, 'number')
+  }
+  inp(doMaxJumpDistance).onchange = function () {
+    updateOpts('maxJumpDistance', this.value, 'number')
+  }
+  inp(doTargetLatency).onchange = function () {
+    updateOpts('targetLatency', this.value, 'number')
+  }
+  inp(doMaxLatency).onchange = function () {
+    updateOpts('maxLatency', this.value, 'number')
+  }
+  inp(doDisconnectTime).onchange = function () {
+    updateOpts('disconnectTime', this.value, 'number')
+  }
+  inp(doMaxReaderInterval).onchange = function () {
+    updateOpts('maxReaderInterval', this.value, 'number')
+  }
 
   doSoftDecode.onchange = function () {
-    updateOpts('softDecodeMode', this.value === 'true' ? true : this.value === 'false' ? false : 'auto')
+    updateOpts(
+      'softDecodeMode',
+      this.value === 'true' ? true : this.value === 'false' ? false : 'auto'
+    )
   }
-  inp(doSoftWorker).onchange = function () { updateSoftDecodeOptions({ worker: this.checked }) }
-  inp(doSoftLog).onchange = function () { updateSoftDecodeOptions({ openLog: this.checked }) }
-  inp(doSoftWasmBase).onchange = function () { updateSoftDecodeOptions({ wasmBaseUrl: this.value }) }
+  inp(doSoftWorker).onchange = function () {
+    updateSoftDecodeOptions({ worker: this.checked })
+  }
+  inp(doSoftLog).onchange = function () {
+    updateSoftDecodeOptions({ openLog: this.checked })
+  }
+  inp(doSoftWasmBase).onchange = function () {
+    updateSoftDecodeOptions({ wasmBaseUrl: this.value })
+  }
 
   setTimeout(() => {
     initPlayer()
@@ -356,21 +481,29 @@ window.onload = function () {
 
   dbResetOpt.onclick = resetOpts
   dbApplyOpt.onclick = initPlayer
-  dbPlay.onclick = function () { player.play() }
-  dbPause.onclick = function () { player.pause() }
-  dbReplay.onclick = function () { player.replay() }
-  dbDestroy.onclick = function () { player.destroy() }
-  dbSwitchUrl.onclick = function () {
+  dbPlay.onclick = () => {
+    player.play()
+  }
+  dbPause.onclick = () => {
+    player.pause()
+  }
+  dbReplay.onclick = () => {
+    player.replay()
+  }
+  dbDestroy.onclick = () => {
+    player.destroy()
+  }
+  dbSwitchUrl.onclick = () => {
     var url = window.prompt('设置的 url 地址')
     if (!url) return
     var seamless = window.prompt('是否无缝切换 “true” 或 “false”', false)
     player.switchURL(url, seamless.trim() === 'true')
   }
-  dbSetUrl.onclick = function () {
+  dbSetUrl.onclick = () => {
     var url = window.prompt('设置的 url 地址')
     if (url) player.src = url
   }
-  dbSeek.onclick = function () {
+  dbSeek.onclick = () => {
     var time = window.prompt('设置的跳转到的事件点')
     if (time == null) return
     time = Number(time)
@@ -378,12 +511,12 @@ window.onload = function () {
     player.seek(time)
   }
 
-  dbForceSoft.onclick = function () {
+  dbForceSoft.onclick = () => {
     if (!player || typeof player.forceSoftDecode !== 'function') {
       window.alert('当前播放器没有可用的内置软解（软解模式为只用硬解，或未注册软解包）')
       return
     }
-    player.forceSoftDecode('manual').then(function (sink) {
+    player.forceSoftDecode('manual').then((sink) => {
       console.log('[soft-decode] switched', !!sink)
     })
   }
@@ -393,11 +526,11 @@ window.onload = function () {
     resetOpts()
   }
 
-  setTimeout(function () {
+  setTimeout(() => {
     var lastPlayback = null
     var fps = 0
     var prevTime = 0
-    setInterval(function () {
+    setInterval(() => {
       if (player && player.plugins.flv) {
         var t = player.currentTime
         prevTime = t
@@ -406,42 +539,84 @@ window.onload = function () {
         var pq = flv.playbackQuality()
         var sp = flv.speedInfo()
         if (lastPlayback) {
-          fps = Math.round((pq.totalVideoFrames - lastPlayback.totalVideoFrames) / (pq.creationTime - lastPlayback.creationTime) * 1000)
+          fps = Math.round(
+            ((pq.totalVideoFrames - lastPlayback.totalVideoFrames) /
+              (pq.creationTime - lastPlayback.creationTime)) *
+              1000
+          )
         }
         lastPlayback = pq
 
         dsBuffer.innerHTML =
-          '<p>当前时间：' + t + 's</p>' +
-          '<p>剩余缓存时长：' + buf.remaining + 's</p>' +
-          '<p>当前时间之前缓存时长：' + buf.behind + 's</p>' +
-          '<p>总缓存时长：' + buf.length + 's</p>' +
-          '<p>buffers：' + JSON.stringify(buf.buffers) + '</p>'
+          '<p>当前时间：' +
+          t +
+          's</p>' +
+          '<p>剩余缓存时长：' +
+          buf.remaining +
+          's</p>' +
+          '<p>当前时间之前缓存时长：' +
+          buf.behind +
+          's</p>' +
+          '<p>总缓存时长：' +
+          buf.length +
+          's</p>' +
+          '<p>buffers：' +
+          JSON.stringify(buf.buffers) +
+          '</p>'
 
         dsFrame.innerHTML =
-          '<p>总渲染帧数：' + pq.totalVideoFrames + '</p>' +
-          '<p>掉帧数量：' + pq.droppedVideoFrames + '</p>' +
-          '<p>fps:' + fps + '</p>'
+          '<p>总渲染帧数：' +
+          pq.totalVideoFrames +
+          '</p>' +
+          '<p>掉帧数量：' +
+          pq.droppedVideoFrames +
+          '</p>' +
+          '<p>fps:' +
+          fps +
+          '</p>'
 
         dsSpeed.innerHTML =
-          '<p>当前速度：' + Math.round(sp.speed / (8 * 1024)) + 'KB/s</p>' +
-          '<p>平均速度：' + Math.round(sp.avgSpeed / (8 * 1024)) + 'KB/s</p>'
+          '<p>当前速度：' +
+          Math.round(sp.speed / (8 * 1024)) +
+          'KB/s</p>' +
+          '<p>平均速度：' +
+          Math.round(sp.avgSpeed / (8 * 1024)) +
+          'KB/s</p>'
 
         var sd = flv.isSoftDecoding ? flv.softDecodeStats : null
         var media = player.media || {}
         dsDecode.innerHTML =
-          '<p>解码方式：' + (flv.isSoftDecoding ? 'wasm 软解' : '浏览器硬解 MSE') + '</p>' +
-          '<p>播放状态：' + (media.paused ? 'paused' : 'playing') +
-            ' / readyState=' + media.readyState +
-            ' / ' + (media.videoWidth || 0) + 'x' + (media.videoHeight || 0) +
-            ' / src=' + String(media.currentSrc || media.src || '').slice(0, 24) + '</p>' +
+          '<p>解码方式：' +
+          (flv.isSoftDecoding ? 'wasm 软解' : '浏览器硬解 MSE') +
+          '</p>' +
+          '<p>播放状态：' +
+          (media.paused ? 'paused' : 'playing') +
+          ' / readyState=' +
+          media.readyState +
+          ' / ' +
+          (media.videoWidth || 0) +
+          'x' +
+          (media.videoHeight || 0) +
+          ' / src=' +
+          String(media.currentSrc || media.src || '').slice(0, 24) +
+          '</p>' +
           (sd
-            ? '<p>wasm 变体：' + (sd.variant || '-') + '</p>' +
-              '<p>解码帧：' + sd.decoded + '</p>' +
-              '<p>渲染帧：' + sd.rendered + '</p>' +
-              '<p>丢弃帧：' + sd.dropped + '</p>' +
-              '<p>队列：' + sd.queue + '</p>'
+            ? '<p>wasm 变体：' +
+              (sd.variant || '-') +
+              '</p>' +
+              '<p>解码帧：' +
+              sd.decoded +
+              '</p>' +
+              '<p>渲染帧：' +
+              sd.rendered +
+              '</p>' +
+              '<p>丢弃帧：' +
+              sd.dropped +
+              '</p>' +
+              '<p>队列：' +
+              sd.queue +
+              '</p>'
             : '')
-
       }
     }, 1000)
   })

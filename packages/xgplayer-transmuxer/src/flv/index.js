@@ -18,6 +18,22 @@ import { FlvSoundFormat } from './soundFormat'
 
 const logger = new Logger('FlvDemuxer')
 
+function sameBytes(a, b) {
+  if (a === b) return true
+  if (!a || !b || a.byteLength !== b.byteLength) return false
+  for (let i = 0; i < a.byteLength; i += 1) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
+function sameParameterSets(a, b) {
+  const left = a || []
+  const right = b || []
+  if (left.length !== right.length) return false
+  return left.every((set, index) => sameBytes(set, right[index]))
+}
+
 /**
  * @typedef {Object} DemuxResult
  * @property {VideoTrack} videoTrack
@@ -451,11 +467,38 @@ export class FlvDemuxer {
     if (packetType === 0) {
       // DecoderConfigurationRecord
       const configData = data.subarray(payloadOffset)
-      const ret = isHevc
-        ? HEVC.parseHEVCDecoderConfigurationRecord(configData)
-        : AVC.parseAVCDecoderConfigurationRecord(configData)
+      let ret
+      try {
+        ret = isHevc
+          ? HEVC.parseHEVCDecoderConfigurationRecord(configData)
+          : AVC.parseAVCDecoderConfigurationRecord(configData)
+      } catch (_error) {
+        ret = null
+      }
       if (ret) {
         const { hvcC, sps, ppsArr, spsArr, vpsArr, nalUnitSize } = ret
+        const hasStableConfig = !!(
+          track.codec &&
+          track.width > 0 &&
+          track.height > 0 &&
+          track.sps?.length &&
+          track.pps?.length
+        )
+        const sameSequence = !!(
+          hasStableConfig &&
+          sps &&
+          sps.codec === track.codec &&
+          sps.width === track.width &&
+          sps.height === track.height &&
+          sameParameterSets(track.sps, spsArr)
+        )
+        if (sameSequence) {
+          // Recorders commonly repeat a sequence header before every IDR, and
+          // some malformed GB28181 streams attach following VCL bytes to it.
+          // Once the SPS is known-good, a PPS-only rewrite must not change the
+          // decoder identity and restart decoding in the middle of a GOP.
+          return
+        }
         if (hvcC) {
           track.hvcC = track.hvcC || hvcC
         }
@@ -466,11 +509,19 @@ export class FlvDemuxer {
           track.sarRatio = sps.sarRatio
           track.fpsNum = sps.fpsNum
           track.fpsDen = sps.fpsDen
+          if (spsArr.length) track.sps = spsArr
+          if (ppsArr.length) track.pps = ppsArr
+          if (vpsArr && vpsArr.length) track.vps = vpsArr
+          if (nalUnitSize) track.nalUnitSize = nalUnitSize
+        } else if (!track.sps?.length) {
+          // A parser can lack support for a new profile while FFmpeg can still
+          // consume the raw parameter sets. Keep them only when there is no
+          // known-good configuration to protect from a corrupt in-band repeat.
+          if (spsArr.length) track.sps = spsArr
+          if (ppsArr.length) track.pps = ppsArr
+          if (vpsArr && vpsArr.length) track.vps = vpsArr
+          if (nalUnitSize) track.nalUnitSize = nalUnitSize
         }
-        if (spsArr.length) track.sps = spsArr
-        if (ppsArr.length) track.pps = ppsArr
-        if (vpsArr && vpsArr.length) track.vps = vpsArr
-        if (nalUnitSize) track.nalUnitSize = nalUnitSize
       } else {
         logger.warn(
           `Cannot parse ${isHevc ? 'HEVC' : 'AVC'}DecoderConfigurationRecord`,

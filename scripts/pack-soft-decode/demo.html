@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>xgplayer HEVC 软解自检</title>
+  <title>xgplayer H.264 / HEVC 软解自检</title>
   <!-- 空 favicon：省掉一条与播放无关的 404，免得干扰看控制台 -->
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./umd/xgplayer.min.css">
@@ -43,7 +43,7 @@
 
 <body>
   <header>
-    <h1>xgplayer HEVC 软解自检</h1>
+    <h1>xgplayer H.264 / HEVC 软解自检</h1>
     <div class="probe" id="probe"></div>
   </header>
 
@@ -123,9 +123,10 @@
         $('log').scrollTop = $('log').scrollHeight
       }
 
-      // HEVC MSE support is what decides whether the wasm sink is needed.
+      // Probe both supported codec families and let auto mode use the result.
       function probe () {
         var types = [
+          ['MP4 avc1', 'video/mp4;codecs="avc1.640028"'],
           ['MP4 hvc1', 'video/mp4;codecs="hvc1.1.6.L93.B0"'],
           ['MP4 hev1', 'video/mp4;codecs="hev1.1.6.L93.B0"'],
           ['TS hev1', 'video/mp2t;codecs="hev1.1.6.L93.B0"']

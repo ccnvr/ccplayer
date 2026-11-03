@@ -61,6 +61,10 @@ export function createFramePacer(options = {}) {
   let queue = []
   /** Frames discarded by `push` since the last `consumeDropped()`. */
   let dropped = 0
+  /** Newest PTS already handed to the renderer. */
+  let lastPresentedPts = -Infinity
+  /** Late pictures that arrived after a newer picture was already shown. */
+  let presentationBacktracks = 0
 
   const clockNow = (fallback) => {
     const value = typeof getClock === 'function' ? getClock() : fallback
@@ -143,6 +147,16 @@ export function createFramePacer(options = {}) {
     },
 
     /**
+     * Number of late frames rejected because showing them would move the
+     * picture backwards after a newer PTS had already been painted.
+     */
+    consumePresentationBacktracks() {
+      const value = presentationBacktracks
+      presentationBacktracks = 0
+      return value
+    },
+
+    /**
      * Add decoded frames. They arrive in decode order and are re-sorted here.
      *
      * Only frames the clock has already passed are discarded. A decoded frame
@@ -196,13 +210,31 @@ export function createFramePacer(options = {}) {
         return { frame: null, pts: NaN, dropped: 0, wait: true, next: queue[0].pts }
       }
 
-      const chosen = due[due.length - 1]
-      let droppedCount = due.length - 1
-      // Only the newest due frame is kept; older ones are dropped when we are
-      // allowed to, otherwise they are simply superseded by the newest frame.
-      if (dropLateFrames && clock - chosen.pts > lateFrameThreshold * 4) {
-        droppedCount += 1
+      let chosen = null
+      let droppedCount = 0
+      for (const entry of due) {
+        // A B-frame can leave the decoder after a later presentation frame was
+        // already painted. Its PTS is still ordered correctly in this queue,
+        // but once a newer frame is visible it is too late to rewind the
+        // picture. Drop it instead of producing a visible back-jump.
+        if (entry.pts <= lastPresentedPts + EPSILON) {
+          droppedCount += 1
+          presentationBacktracks += 1
+          continue
+        }
+        if (chosen) droppedCount += 1
+        chosen = entry
       }
+      if (!chosen) {
+        return {
+          frame: null,
+          pts: NaN,
+          dropped: droppedCount,
+          wait: true,
+          next: queue.length ? queue[0].pts : NaN
+        }
+      }
+      lastPresentedPts = chosen.pts
       return {
         frame: chosen.frame,
         pts: chosen.pts,
@@ -214,12 +246,27 @@ export function createFramePacer(options = {}) {
 
     /** Force the next pending frame out, used on EOS/seek so nothing is stuck. */
     flush() {
-      const next = queue.shift()
-      return next ? { frame: next.frame, pts: next.pts, dropped: 0 } : null
+      let droppedCount = 0
+      let next = null
+      while (queue.length) {
+        const entry = queue.shift()
+        if (Number.isFinite(entry.pts) && entry.pts <= lastPresentedPts + EPSILON) {
+          droppedCount += 1
+          presentationBacktracks += 1
+          continue
+        }
+        next = entry
+        break
+      }
+      if (!next)
+        return droppedCount ? { frame: null, pts: NaN, dropped: droppedCount } : null
+      if (Number.isFinite(next.pts)) lastPresentedPts = next.pts
+      return { frame: next.frame, pts: next.pts, dropped: droppedCount }
     },
 
     clear() {
       queue = []
+      lastPresentedPts = -Infinity
     }
   }
 }

@@ -117,6 +117,81 @@ describe('SinkManager', () => {
     expect(createSoftSink).toHaveBeenCalledTimes(1)
   })
 
+  test('prepares the soft decoder before retiring the working MSE sink', async () => {
+    const order = []
+    const previous = {
+      kind: SinkKind.MSE,
+      mse: {},
+      destroy: jest.fn(async () => order.push('destroy-mse'))
+    }
+    const state = jest.fn()
+    const soft = {
+      kind: SinkKind.SOFT,
+      setPlaybackState: state,
+      prepare: jest.fn(async (track) => order.push(`prepare:${track.codec}`)),
+      destroy: jest.fn()
+    }
+    const media = {
+      currentTime: 12,
+      paused: false,
+      playbackRate: 1.5,
+      volume: 0.4,
+      muted: true
+    }
+    const manager = new SinkManager({
+      media,
+      createMseSink: () => previous,
+      createSoftSink: () => soft
+    })
+    manager.ensureMse()
+    const track = { codec: 'avc1.64001f' }
+
+    await expect(
+      manager.switchToSoft(SinkSwitchReason.APPEND_ERROR, { codec: track.codec }, { track })
+    ).resolves.toBe(soft)
+
+    expect(state).toHaveBeenCalledWith({
+      currentTime: 12,
+      paused: false,
+      playbackRate: 1.5,
+      volume: 0.4,
+      muted: true
+    })
+    expect(order).toEqual(['prepare:avc1.64001f', 'destroy-mse'])
+  })
+
+  test('keeps MSE live when the soft decoder cannot prepare', async () => {
+    const destroyMse = jest.fn()
+    const destroySoft = jest.fn()
+    const manager = new SinkManager({
+      createMseSink: () => ({
+        kind: SinkKind.MSE,
+        mse: { name: 'mse' },
+        destroy: destroyMse
+      }),
+      createSoftSink: () => ({
+        kind: SinkKind.SOFT,
+        prepare: async () => {
+          throw new Error('wasm unavailable')
+        },
+        destroy: destroySoft
+      })
+    })
+    manager.ensureMse()
+
+    await expect(
+      manager.switchToSoft(
+        SinkSwitchReason.APPEND_ERROR,
+        { codec: 'avc1.64001f' },
+        { track: { codec: 'avc1.64001f' } }
+      )
+    ).rejects.toThrow('wasm unavailable')
+    expect(destroyMse).not.toHaveBeenCalled()
+    expect(destroySoft).toHaveBeenCalledTimes(1)
+    expect(manager.isSoft).toBe(false)
+    expect(manager.mse).toEqual({ name: 'mse' })
+  })
+
   test('switchToSoft returns null when no factory is configured', async () => {
     const manager = new SinkManager({ createMseSink })
     expect(manager.canSoftDecode).toBe(false)

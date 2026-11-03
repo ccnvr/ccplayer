@@ -1,5 +1,5 @@
 #!/bin/bash
-# 下载 HEVC 软解所需的 wasm 文件到指定目录
+# 下载 H.264 / HEVC 软解所需的 wasm 文件到指定目录
 # 用法: bash scripts/download-wasm.sh [目标目录]
 
 set -e
@@ -8,9 +8,12 @@ BASE_URL="https://cdn.jsdelivr.net/gh/zhaohappy/libmedia@${LIBMEDIA_VERSION}/dis
 TARGET="${1:-demo/wasm/decode}"
 
 # 能力阶梯的二进制：simd -> atomic -> baseline，取第一个能编译的。
-# hevc-64.wasm（wasm64 构建）不在阶梯里，只有显式 wasmVariant: '64' 才会用到，
+# h264-64.wasm / hevc-64.wasm（wasm64 构建）不在阶梯里，只有 wasmVariant: '64' 才会用到，
 # 因此不随 demo / 发布包分发；需要时自行从同一个 CDN 目录取。
 FILES=(
+  "h264-simd.wasm"
+  "h264-atomic.wasm"
+  "h264.wasm"
   "hevc-simd.wasm"
   "hevc-atomic.wasm"
   "hevc.wasm"

@@ -1,6 +1,6 @@
-# xgplayer HEVC (H.265) 软解版
+# xgplayer H.264 / HEVC (H.265) 软解版
 
-西瓜播放器的 H.265 直接分发：FLV / HLS 里的 H.265 不用转码、不用装插件。浏览器能硬解就走原生 MSE，不能硬解（Firefox、国产/信创浏览器等）自动切 wasm 软解，音频由浏览器原生解码，音量、倍速、进度条一切照常。
+西瓜播放器的 H.264 / H.265 直接分发：FLV / HLS 里的视频不用转码、不用装插件。浏览器能硬解就走原生 MSE，不能硬解或运行中解码失败时自动切换到对应编码的 wasm 软解；音频由浏览器原生解码，音量、倍速、进度条一切照常。
 
 ---
 
@@ -18,6 +18,9 @@ your-project/public/
     xgplayer.min.css
   wasm/
     decode/
+      h264-simd.wasm
+      h264-atomic.wasm
+      h264.wasm
       hevc-simd.wasm
       hevc-atomic.wasm
       hevc.wasm
@@ -110,7 +113,7 @@ hls 把 `flv` 换成 `hls`。
 umd/      4 个 JS + 1 个 CSS，标签引入用
 es/       6 个包的 ESM 产物，打包器/内部 npm 用
 loader.js 可选按需加载器
-wasm/     HEVC 软解 4 个变体（浏览器自动选最优）
+wasm/     H.264 / HEVC 软解各 3 个能力变体（浏览器按当前编码自动选最优）
 demo.html 自检页
 ```
 

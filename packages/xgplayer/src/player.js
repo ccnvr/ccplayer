@@ -1925,6 +1925,11 @@ class Player extends MediaProxy {
     if (this.state === STATES.ENDED) {
       this.setState(STATES.RUNNING)
     }
+    // A failed hardware decoder can be replaced while the same media element
+    // resumes through software decode. A successful play means the error state
+    // is stale, so do not leave its overlay above the replacement canvas.
+    this.isError = false
+    this.removeClass(STATE_CLASS.ERROR)
     this.removeClass(STATE_CLASS.PAUSED)
     this.ended && this.removeClass(STATE_CLASS.ENDED)
     !this.config.closePlayVideoFocus && this.focus()

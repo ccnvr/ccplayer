@@ -7,7 +7,7 @@ import {
   isSoftDecodableCodec
 } from './config'
 import { createFramePacer } from './decoder/av-sync'
-import { buildHevcPackets } from './decoder/nalu'
+import { buildVideoPackets } from './decoder/nalu'
 import { createDecoder } from './decoder/session'
 import { createCanvasRenderer } from './render/canvas-renderer'
 import { detachOverlayCanvas, ensureOverlayCanvas, syncMediaSize } from './render/overlay'
@@ -41,7 +41,7 @@ export function snapshotVideo(track, lastFrameTicks = 0) {
     if (track) track.samples = []
     return null
   }
-  const packets = buildHevcPackets(track)
+  const packets = buildVideoPackets(track)
   const timescale = track.timescale || 90000
   const frameTicks = frameTicksOf(packets, lastFrameTicks)
   const span = spanOf(packets, timescale, frameTicks)
@@ -111,13 +111,27 @@ function frameTicksOf(packets, lastFrameTicks) {
 }
 
 function decoderKeyOf(video) {
-  const sizes = (list) => (list || []).map((n) => n.byteLength).join('.')
+  const fingerprint = (list) => {
+    const sets = list || []
+    return sets
+      .map((set) => {
+        let hash = 2166136261
+        for (let i = 0; i < set.byteLength; i += 1) {
+          hash ^= set[i]
+          hash = Math.imul(hash, 16777619)
+        }
+        return `${set.byteLength}:${hash >>> 0}`
+      })
+      .join('.')
+  }
   return [
     video.codec,
     `${video.width}x${video.height}`,
-    sizes(video.vps),
-    sizes(video.sps),
-    sizes(video.pps)
+    // PPS can be repeated or replaced in-band without changing the codec
+    // layout. Rebuilding on its byte length churns the decoder on malformed
+    // streams; SPS/VPS identify a real decode-context change.
+    fingerprint(video.vps),
+    fingerprint(video.sps)
   ].join('/')
 }
 
@@ -175,10 +189,11 @@ const MAIN_THREAD_BASE_PIXELS = 1280 * 720
 /**
  * Software decoding sink.
  *
- * HEVC is decoded with a libmedia wasm build (worker or main thread) and painted
- * to a canvas layered over the `<video>` element, while AAC keeps using the
- * platform decoder through an audio-only MediaSource. That leaves `player.media`
- * as the real `<video>` element, so the rest of xgplayer sees a normal player.
+ * H.264/HEVC is decoded with a libmedia wasm build (worker or main thread) and
+ * painted to a canvas layered over the `<video>` element, while AAC keeps using
+ * the platform decoder through an audio-only MediaSource. That leaves
+ * `player.media` as the real `<video>` element, so the rest of xgplayer sees a
+ * normal player.
  *
  * Decoding is paced by the audio clock: the compressed packets are queued and
  * only decoded when playback comes within `maxFrameQueue` frames of them. A
@@ -242,8 +257,8 @@ export class SoftSink extends MediaSink {
      */
     this._frameTicks = 0
     /**
-     * Set when the packet backlog was cut mid-GOP: HEVC inter prediction needs
-     * an IRAP before the decoder output is meaningful again.
+     * Set when the packet backlog was cut mid-GOP: inter prediction needs a
+     * random-access picture before decoder output is meaningful again.
      */
     this._resyncing = false
     /** Frames discarded since `_resyncing` was set; bounds the suppression. */
@@ -255,6 +270,7 @@ export class SoftSink extends MediaSink {
     this._pumpRequested = false
     this._videoStarted = false
     this._size = { width: 0, height: 0 }
+    this._codec = ''
     this._duration = -1
     this._ticking = false
     this._rafId = null
@@ -264,9 +280,11 @@ export class SoftSink extends MediaSink {
     this._eos = false
     this._flushed = false
     this._finalizing = false
+    this._resumeState = null
     this._destroyed = false
     this._destroyedPromise = null
     this._lastError = null
+    this._resumeState = null
     this._stats = {
       decoded: 0,
       rendered: 0,
@@ -275,11 +293,14 @@ export class SoftSink extends MediaSink {
       caughtUp: 0,
       /** Frames thrown away while waiting for a keyframe after a mid-GOP cut. */
       suppressed: 0,
+      /** Late frames rejected after a newer picture had already been shown. */
+      presentationBacktracks: 0,
       /** Resyncs that ran out of patience and painted without a keyframe. */
       resyncAbandoned: 0,
       /** Times the source restarted its clock and the mapping was rebuilt. */
       timelineJumps: 0,
       queue: 0,
+      codec: null,
       decoder: null,
       variant: null
     }
@@ -314,12 +335,93 @@ export class SoftSink extends MediaSink {
   }
 
   /**
+   * Load the codec backend and open its decoder before SinkManager retires the
+   * hardware sink. This turns a missing wasm binary or an incompatible codec
+   * description into a declined switch instead of a black screen.
+   *
+   * @param {import('xgplayer-transmuxer').VideoTrack|null} [track]
+   * @returns {Promise<boolean>}
+   */
+  async prepare(track) {
+    if (this._destroyed) return false
+    const source =
+      track && (!track.exist || track.exist())
+        ? {
+            codec: track.codec,
+            width: track.width,
+            height: track.height,
+            timescale: track.timescale || 90000,
+            vps: (track.vps || []).slice(),
+            sps: (track.sps || []).slice(),
+            pps: (track.pps || []).slice(),
+            packets: [],
+            span: null,
+            frameTicks: 0
+          }
+        : null
+    if (source) {
+      await this._ensureRenderer()
+      this._syncSize(source)
+      this._codec = source.codec || this._codec
+      this._stats.codec = this._codec
+      this._timescale = source.timescale
+      await this._ensureDecoder(source)
+    }
+    return !!this._decoder || !source
+  }
+
+  /**
+   * Preserve playback state while SinkManager swaps away from hardware MSE.
+   * @param {object|null} state
+   */
+  setPlaybackState(state) {
+    this._resumeState = state || null
+  }
+
+  _restorePlaybackState() {
+    const state = this._resumeState
+    const media = this._media
+    this._resumeState = null
+    if (!state || !media) return
+    try {
+      if (Number.isFinite(state.playbackRate)) media.playbackRate = state.playbackRate
+      if (Number.isFinite(state.volume)) media.volume = state.volume
+      if (typeof state.muted === 'boolean') media.muted = state.muted
+    } catch (_error) {
+      // A detached element may reject these writes; playback still works.
+    }
+
+    const seek = () => {
+      if (this._destroyed || !Number.isFinite(state.currentTime)) return
+      try {
+        const duration = media.duration
+        const target =
+          Number.isFinite(duration) && duration > 0
+            ? Math.min(state.currentTime, Math.max(0, duration - 0.001))
+            : state.currentTime
+        if (target > 0) media.currentTime = target
+      } catch (_error) {
+        // Some engines only allow a seek after metadata is available.
+      }
+    }
+    if (media.readyState >= 1) seek()
+    else media.addEventListener?.('loadedmetadata', seek, { once: true })
+
+    if (state.paused === false) {
+      try {
+        Promise.resolve(media.play?.()).catch(() => {})
+      } catch (_error) {
+        // Autoplay policy can still reject the resumed play call.
+      }
+    }
+  }
+
+  /**
    * Whether this sink can decode the given codec.
    *
    * The answer is the contract the streaming layer asks before it retires the
-   * MSE sink: this package ships an HEVC decoder only, so a forced switch on an
-   * H.264 stream would leave the element on an audio-only MediaSource with a
-   * canvas that can never be painted.
+   * MSE sink. This package ships H.264 and HEVC backends; unsupported families
+   * stay on the platform sink.
    *
    * @param {string|{codec?: string, codecType?: string}|null} [value] codec
    *   string, mime type or demuxer track
@@ -398,9 +500,12 @@ export class SoftSink extends MediaSink {
     // as long as it likes without putting the element out of data.
     this._audio.setTimeline(offset)
     await this._audio.append(audioTrack, video?.span)
+    this._restorePlaybackState()
     if (this._stale(generation) || !video) return
     await this._ensureRenderer()
     this._syncSize(video)
+    this._codec = video.codec || this._codec
+    this._stats.codec = this._codec
     this._timescale = video.timescale
     if (video.frameTicks) this._frameTicks = video.frameTicks
     // The decoder is settled before the head filter runs, because retiring one
@@ -602,6 +707,7 @@ export class SoftSink extends MediaSink {
             if (this._stale(generation)) return
             const count = frames?.length || 0
             this._stats.decoded += count
+            this._stats.codec = this._decoder.codec || this._codec
             this._stats.decoder = this._decoder.kind
             if (this._decoder.variant) this._stats.variant = this._decoder.variant
             const paintable = count ? this._filterResync(frames, anchored) : frames
@@ -681,7 +787,7 @@ export class SoftSink extends MediaSink {
    * spins. Cutting the backlog *before* decoding is what keeps a live stream at
    * the live edge.
    *
-   * The cut only ever lands on a keyframe. HEVC P and B pictures predict from
+   * The cut only ever lands on a keyframe. Inter-coded pictures predict from
    * references, so a run that starts mid-GOP decodes to corruption; when no
    * keyframe is in reach the backlog is left alone, because those packets are
    * still decodable and the next round will find an IRAP.
@@ -782,8 +888,8 @@ export class SoftSink extends MediaSink {
   }
 
   /**
-   * HEVC pictures before the first IRAP reference frames we never received,
-   * so a stream that starts mid-GOP must drop them instead of asking the
+   * Pictures before the first random-access frame reference data we never
+   * received, so a stream that starts mid-GOP must drop them instead of asking the
    * decoder to reconstruct references it never received.
    * @param {{keyframe?: boolean}[]} packets
    * @returns {{keyframe?: boolean}[]}
@@ -901,6 +1007,7 @@ export class SoftSink extends MediaSink {
       if (this._renderer.render(result.frame)) this._stats.rendered += 1
     }
     this._stats.dropped += result.dropped + this._pacer.consumeDropped()
+    this._stats.presentationBacktracks += this._pacer.consumePresentationBacktracks()
     this._stats.queue = this._pacer.size
 
     if (this._pending.length) this._pump()
@@ -1034,6 +1141,7 @@ export class SoftSink extends MediaSink {
     if (this._destroyed) return
     this._destroyed = true
     this._generation += 1
+    this._resumeState = null
     this._cancelTick()
     this._pacer.clear()
     this._pending = []
@@ -1075,10 +1183,10 @@ export class SoftSink extends MediaSink {
 export function createSoftSinkFactory(baseOptions = {}) {
   const codecs = getSoftDecodeOptions(baseOptions).softDecodeCodecs
   const factory = (context = {}) => {
-    const { media, info = {}, options } = context
+    const { media, info = {}, options, track } = context
     const merged = { ...baseOptions, ...(options || {}) }
     const sink = new SoftSink(media, merged, merged.deps || {})
-    if (info.codec) sink.codec = info.codec
+    sink.codec = track?.codec || info.codec || ''
     return sink
   }
   factory.canDecode = (info = {}) =>

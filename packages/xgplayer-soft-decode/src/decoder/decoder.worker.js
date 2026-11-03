@@ -4,18 +4,19 @@
  * `new Worker(new URL('./decoder.worker.js', import.meta.url), { type: 'module' })`,
  * webpack's `worker-loader`, or `rollup-plugin-web-worker-loader`.
  */
-import { createHevcDecoderSession, packetsOf } from './hevc-decoder'
+import { createVideoDecoderSession, packetsOf } from './hevc-decoder'
 import { frameTransferables } from './worker-control'
 
 let session = null
 
 async function init(track, options) {
   await destroy()
-  session = await createHevcDecoderSession({
+  session = await createVideoDecoderSession({
     track: {
       timescale: track.timescale,
       width: track.width,
       height: track.height,
+      codec: track.codec,
       vps: track.vps || [],
       sps: track.sps || [],
       pps: track.pps || []
@@ -25,6 +26,7 @@ async function init(track, options) {
   return {
     width: track.width,
     height: track.height,
+    codec: session.codec,
     variant: session.variant,
     wasmSource: session.wasmSource
   }

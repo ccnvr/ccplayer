@@ -1,11 +1,11 @@
 # xgplayer-soft-decode
 
-HEVC (H.265) 的 wasm 软件解码 sink，供 `xgplayer-flv` / `xgplayer-hls` 使用。解码内核为
+H.264/HEVC (H.265) 的 wasm 软件解码 sink，供 `xgplayer-flv` / `xgplayer-hls` 使用。解码内核为
 [libmedia](https://github.com/zhaohappy/libmedia) 1.3.1（FFmpeg 的 wasm 构建），画面渲染在覆盖
 于 `<video>` 上的 canvas。
 
-默认仍然走浏览器硬解。只有探测不到 HEVC 硬解能力，或硬解在运行中报错时，才回退到本包的 wasm
-软解，业务侧不需要写判断代码。音频一律不软解。
+默认仍然走浏览器硬解。只有探测不到当前视频编码的 MSE 能力，或硬解在运行中报错时，才按源视频
+编码切换到 `h264*.wasm` / `hevc*.wasm`，业务侧不需要写判断代码。当前音频仍由浏览器原生解码。
 
 ## 安装
 
@@ -23,7 +23,7 @@ import 'xgplayer-soft-decode' // import 即注册全局，之后 softDecode 默�
 new Player({
   url: 'https://example.com/live/stream.flv',
   isLive: true,
-  // 'auto' 探测回退（默认）/ true 强制软解（只对本包有解码后端的编码，目前即 HEVC）/ false 彻底关闭
+  // 'auto' 探测和运行期失败回退（默认）/ true 强制视频软解 / false 彻底关闭
   softDecode: 'auto',
   softDecodeOptions: {
     wasmBaseUrl: '/wasm', // 指向包含 decode/ 的那一层，内网部署必须自托管
@@ -51,30 +51,32 @@ UMD：
 
 ## 回退是怎么发生的
 
-1. 起流时读 `videoTrack.codec`，是 HEVC 且 `MediaSource.isTypeSupported` 为否 → 切软解。
+1. 起流时读 `videoTrack.codec`。H.264/H.265 在 `MediaSource.isTypeSupported` 为否时直接切软解。
 2. `softDecode: true`（强制）只对**本包有解码后端的编码**生效，也就是
-   `softDecodeCodecs`（默认 `['hevc']`）。H.264/AV1 等没有 wasm 后端的编码会保持原生 MSE，
-   并带 `declined: true` 走一次 `onSoftDecodeFallback`：否则元素会被换成只挂音频的
-   MSE、canvas 永远画不出画面，而且这个切换无法回退。判断在 `SinkManager.switchToSoft`
-   里通过工厂的 `canDecode()` 完成，**先问后切**，不会先把 MSE sink 销毁。
-3. 已选中的 sink 在 append 或解码阶段报错，`sinkManager.handleError` 同样切软解（同样受
-   `canDecode` 约束）。
+   `softDecodeCodecs`（默认 `['avc', 'hevc']`）。AV1/VVC 等没有 wasm 后端的编码会保持原生
+   MSE，并带 `declined: true` 走一次 `onSoftDecodeFallback`。
+3. 已选中的 sink 在 addSourceBuffer、append、媒体元素解码或格式报告错误时切换。切换前会先
+   加载 wasm 并打开解码器；准备失败会保留原本的 MSE Sink。
 4. 切过去之后，解封装出的 Annex-B 交给 `WasmVideoDecoder` 解码，YUV 帧按音频时钟投给 canvas，
    迟到帧按 `lateFrameThreshold` 丢弃。
 5. AAC 经 `FMP4Remuxer` 打成音频-only MSE 挂在同一个 `<video>` 上，`currentTime` / `duration` /
    `buffered` / seek / 倍速全部沿用原生语义，控件、进度、统计插件不受影响。
 6. 纯视频流会注入一条静音 AAC 轨维持时钟，所以无音频的 FLV 也能正常播。
 
-> sink 切换是单向的：`auto`/强制切换发生后不会再自动切回 MSE。若一条流中途从 HEVC 变成
-> H.264，软解 sink 会记录一次 "no software decoder" 告警，但画面不会恢复，需要重载播放器。
-> 需要支持多编码混流时再加 `switchToMse()` 与逐分片的 `canDecode` 协商。
+进入软解后不会自动切回 MSE，但 H.264 与 HEVC 之间发生编码切换时会在同一个 SoftSink 内重建
+对应的 wasm 解码器。AV1/VVC 等没有软解后端的编码仍需重新载入播放源。
+
+监控和 GB28181 代理流经常包含不完整 NALU、缺失参数集或错误参考帧。软解默认向 FFmpeg 传入
+`flags=+output_corrupt`、`err_detect=ignore_err` 和 `skip_gray=false`，使可恢复的损坏画面继续进入
+时间轴，而不是整帧丢失后造成周期性卡顿。调用方仍可通过 `wasmDecoderOptions` 覆盖这些 AVOption；
+参数会被合并，而不是整体替换默认容错设置。
 
 ## 选项
 
 | 选项 | 默认 | 说明 |
 |------|------|------|
 | `enabled` | `true` | 本 sink 的总开关 |
-| `wasmBaseUrl` | libmedia CDN | `decode/hevc*.wasm` 的基址，自托管改这里 |
+| `wasmBaseUrl` | libmedia CDN | 包含 `decode/h264*.wasm`、`decode/hevc*.wasm` 的基址，自托管改这里 |
 | `wasmVariant` | `'auto'` | `'auto' \| 'simd' \| 'atomic' \| 'baseline' \| '64'` |
 | `worker` | `'auto'` | 仅在能建出 worker 时进 worker，否则主线程解码 |
 | `renderer` | `'canvas'` | 软解画面统一走 canvas |
@@ -86,7 +88,7 @@ UMD：
 | `maxQueuedBytes` | `160 MiB` | 已解码帧字节上限，`0` 为不限 |
 | `maxPendingPackets` | `600` | 落后于时钟的压缩包上限，超出裁到最近关键帧 |
 | `timelineJumpThreshold` | `1` | 源自身时间戳与当前映射偏差超过该秒数即重建映射（见下） |
-| `softDecodeCodecs` | `['hevc']` | 本包能软解的编码族；只有这里的编码才会被强制切软解 |
+| `softDecodeCodecs` | `['avc', 'hevc']` | 本包能软解的编码族 |
 | `dropLateFrames` | `true` | 丢弃落后于音频时钟的帧 |
 | `lateFrameThreshold` | `0.12` | 迟到判定阈值（秒） |
 | `audioThrough` | `'mse-native'` | 音频解码方式，目前只有这一种 |
@@ -112,19 +114,29 @@ wasmBytes > wasmModule > loadWasm > decoderWasmUrl > wasmBaseUrl 下的能力阶
 ```
 
 能力阶梯按 `simd -> atomic -> baseline` 逐个下载并 `WebAssembly.validate`，取第一个能编译的。
-这三个就是需要分发的全部二进制（`scripts/download-wasm.sh` 与 `scripts/pack-soft-decode.js`
-都只取这三个）。可选变体 `wasmVariant: '64'` 会先试 `hevc-64.wasm`，但那是 wasm64 构建、
-目前没有正式浏览器能编译它，所以不随 demo / 发布包分发：真要试就自己把该文件放到
-`wasmBaseUrl` 下。默认基址：
+每种编码需要分发 SIMD、atomic、baseline 三个二进制，共六个文件：
+
+```text
+decode/h264-simd.wasm
+decode/h264-atomic.wasm
+decode/h264.wasm
+decode/hevc-simd.wasm
+decode/hevc-atomic.wasm
+decode/hevc.wasm
+```
+
+`scripts/download-wasm.sh` 与 `scripts/pack-soft-decode.js` 会复制这些文件。`wasmVariant:
+'64'` 会先试当前编码的 wasm64 构建，但正式浏览器通常无法编译它，因此不随发布包分发。
+默认基址：
 
 ```text
 https://cdn.jsdelivr.net/gh/zhaohappy/libmedia@1.3.1/dist
 ```
 
-只有 HEVC 会被拉取，没有 aac 二进制。导入本包不会产生任何网络请求。
+只有当前视频编码对应的一个 wasm 会被拉取，没有音频二进制。导入本包不会产生任何网络请求。
 
 内网 / 离线部署必须把 `wasm/decode/` 拷到自己的静态目录并设 `wasmBaseUrl`，否则回退时下载不到
-二进制，画面停在黑屏并报 `no usable HEVC wasm below ...`。服务端需要给
+二进制，切换会被拒绝并保留当前 MSE Sink。服务端需要给
 `Content-Type: application/wasm`。
 
 升级 libmedia 时，npm 依赖版本、`LIBMEDIA_WASM_VERSION` 和包内按值固定的 FFmpeg 常量要一起改。
@@ -137,7 +149,7 @@ player.plugins.flv.core.softDecodeStats  // { decoded, rendered, dropped, caught
                                          //   resyncAbandoned, timelineJumps, queue, pending,
                                          //   resyncing, decoder, variant }
 player.forceSoftDecode('自定义原因')        // 主动切软解；编码没有软解后端时 resolve(null)
-player.plugins.flv.core.canSoftDecode('avc1.64001f')  // false，hls 同理；不传则用当前流的编码
+player.plugins.flv.core.canSoftDecode('avc1.64001f')  // true，hls 同理
 player.on('core.softdecodefallback', function (info) {})
 player.root.querySelector('.xgplayer-soft-decode-canvas')
 ```

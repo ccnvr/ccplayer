@@ -13,7 +13,7 @@
  * restrictions are common on embedded pages, and the same wasm runs on the main
  * thread, so the fallback keeps the stream playable.
  */
-import { createHevcDecoderSession } from './hevc-decoder'
+import { createVideoDecoderSession } from './hevc-decoder'
 import { createWorkerControl } from './worker-factory'
 
 /**
@@ -49,7 +49,7 @@ export function descriptorOf(video) {
 
 const list = (value) => (Array.isArray(value) ? value : [])
 
-function wrapSession(session, kind) {
+function wrapSession(session, kind, codec) {
   return {
     kind,
     get variant() {
@@ -57,6 +57,9 @@ function wrapSession(session, kind) {
     },
     get wasmSource() {
       return session.wasmSource
+    },
+    get codec() {
+      return session.codec || codec
     },
     async decode(packets) {
       return list(await session.decode(packets))
@@ -70,7 +73,7 @@ function wrapSession(session, kind) {
   }
 }
 
-function wrapControl(control, info) {
+function wrapControl(control, info, codec) {
   return {
     kind: 'worker',
     get variant() {
@@ -78,6 +81,9 @@ function wrapControl(control, info) {
     },
     get wasmSource() {
       return info.wasmSource
+    },
+    get codec() {
+      return info.codec || codec
     },
     async decode(packets) {
       return list(await control.decode(packets))
@@ -101,11 +107,12 @@ function wrapControl(control, info) {
  */
 export async function createDecoder({ video, options = {}, deps = {} } = {}) {
   const descriptor = descriptorOf(video)
+  const codec = descriptor.codec
 
   const custom = deps.createDecoderSession || options.createDecoderSession
   if (typeof custom === 'function') {
     const session = await custom({ track: descriptor, options })
-    return wrapSession(session, 'main')
+    return wrapSession(session, 'main', codec)
   }
 
   if (shouldUseWorker(options.worker, deps)) {
@@ -117,7 +124,7 @@ export async function createDecoder({ video, options = {}, deps = {} } = {}) {
       const info = {}
       try {
         Object.assign(info, (await control.init(descriptor, options)) || {})
-        return wrapControl(control, info)
+        return wrapControl(control, info, codec)
       } catch (error) {
         // An injected control belongs to the caller, so its failures belong to
         // the caller too. Something we spawned is ours to recover from.
@@ -134,10 +141,10 @@ export async function createDecoder({ video, options = {}, deps = {} } = {}) {
     }
   }
 
-  const session = await createHevcDecoderSession({
+  const session = await createVideoDecoderSession({
     track: descriptor,
     options,
     resource: deps.resource || null
   })
-  return wrapSession(session, 'main')
+  return wrapSession(session, 'main', codec)
 }

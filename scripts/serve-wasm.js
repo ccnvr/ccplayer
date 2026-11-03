@@ -1,14 +1,14 @@
 /**
  * Dev-only static server for a self-hosted libmedia wasm tree.
  *
- * The wasm soft-decode package needs `decode/hevc*.wasm` over HTTP with CORS, so
+ * The wasm soft-decode package needs `decode/h264*.wasm` and `hevc*.wasm` over HTTP with CORS, so
  * a local run needs a second origin, or the CDN, to fetch them from. This mirrors
  * a `libmedia/dist` directory (default: the sibling checkout of this repo) so the
  * demos can point `wasmBaseUrl` at it and exercise the same path an integrator
  * uses in production.
  *
  *   node ./scripts/serve-wasm.js [dir] [-p 8098]
- *   http://127.0.0.1:<port>/decode/hevc-simd.wasm
+ *   http://127.0.0.1:<port>/decode/h264-simd.wasm
  *
  * Nothing here is part of a shipped bundle.
  */
@@ -88,7 +88,7 @@ const root = resolveRoot(process.argv[2])
 if (!root) {
   console.error(
     '[serve-wasm] no libmedia dist found; pass the directory that holds ' +
-      'decode/hevc*.wasm, for example:\n' +
+      'decode/h264*.wasm and hevc*.wasm, for example:\n' +
       '  node ./scripts/serve-wasm.js /path/to/libmedia/dist'
   )
   process.exit(1)
@@ -99,6 +99,6 @@ http
   .createServer((req, res) => serve(req, res, root))
   .listen(port, '127.0.0.1', () => {
     console.log(`[serve-wasm] root  ${root}`)
-    console.log(`[serve-wasm] file    http://127.0.0.1:${port}/decode/hevc-simd.wasm`)
+    console.log(`[serve-wasm] file    http://127.0.0.1:${port}/decode/h264-simd.wasm`)
     console.log(`[serve-wasm] demo    ?wasmBaseUrl=http://127.0.0.1:${port}`)
   })

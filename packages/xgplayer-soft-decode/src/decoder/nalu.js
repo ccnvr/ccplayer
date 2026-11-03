@@ -1,4 +1,16 @@
+import { codecFamilyOf } from '../config'
+
 const START_CODE = new Uint8Array([0, 0, 0, 1])
+
+/**
+ * H.264 nal_unit_type of a bare NAL unit.
+ * @param {Uint8Array} unit
+ * @returns {number} `-1` when there is nothing to read
+ */
+export function avcNalType(unit) {
+  if (!unit?.length) return -1
+  return unit[0] & 0x1f
+}
 
 /**
  * HEVC nal_unit_type of a bare NAL unit. The two-byte header packs the type
@@ -33,9 +45,28 @@ export function hasIrap(units) {
 }
 
 /**
- * Join raw NAL units into an Annex B elementary stream. FFmpeg's HEVC decoder
- * wants one consistently framed bitstream, and Annex B works for both FLV and
- * fMP4 sources because the demuxer already hands us bare NAL units.
+ * H.264 IDR slices are the random-access points a decoder may start from.
+ * @param {Uint8Array[]} units
+ * @returns {boolean}
+ */
+export function hasIdr(units) {
+  return (units || []).some((unit) => avcNalType(unit) === 5)
+}
+
+/**
+ * Whether an access unit starts at a random-access picture for its codec.
+ * @param {Uint8Array[]} units
+ * @param {'avc'|'hevc'} codec
+ * @returns {boolean}
+ */
+export function hasRandomAccessPoint(units, codec) {
+  return codec === 'avc' ? hasIdr(units) : hasIrap(units)
+}
+
+/**
+ * Join raw NAL units into an Annex B elementary stream. The H.26x decoders want
+ * one consistently framed bitstream, and Annex B works for both FLV and fMP4
+ * sources because the demuxer already hands us bare NAL units.
  * @param {Uint8Array[]} units
  * @returns {Uint8Array}
  */
@@ -70,6 +101,30 @@ export function buildHevcExtradata(track) {
 }
 
 /**
+ * Resolve the demuxer's codec family, with conservative fallbacks for callers
+ * that hand over a partially populated track snapshot.
+ * @param {object} [track]
+ * @returns {'avc'|'hevc'}
+ */
+export function codecFamilyForTrack(track) {
+  const family = codecFamilyOf(track)
+  if (family === 'avc' || family === 'hevc') return family
+  return track?.vps?.length ? 'hevc' : 'avc'
+}
+
+/**
+ * Decoder extradata in Annex B framing for the track's codec family.
+ * H.264 needs SPS + PPS; HEVC also needs VPS.
+ * @param {object} track
+ * @returns {Uint8Array}
+ */
+export function buildCodecExtradata(track) {
+  return codecFamilyForTrack(track) === 'avc'
+    ? unitsToAnnexB([...(track?.sps || []), ...(track?.pps || [])])
+    : buildHevcExtradata(track)
+}
+
+/**
  * The demuxer tracks use their container timescale (90kHz for TS, sample rate
  * for FLV). libmedia wants an `AVRational`, so expose it as a `{num, den}` pair
  * that can be written straight into `AVPacket.time_base`.
@@ -97,8 +152,9 @@ export function timeBaseOf(timescale) {
  * @param {import('xgplayer-transmuxer').VideoTrack} track
  * @returns {{data: Uint8Array, pts: number, dts: number}[]}
  */
-export function buildHevcPackets(track) {
+export function buildVideoPackets(track, explicitFamily) {
   const packets = []
+  const family = explicitFamily || codecFamilyForTrack(track)
   for (const sample of track.samples || []) {
     const units = sample.units || []
     if (!units.length) continue
@@ -112,8 +168,17 @@ export function buildHevcPackets(track) {
       // Carried so the tail of a one-picture batch still spans a whole frame.
       // The container fixers fill this in; a raw mp4 sample brings its own.
       duration: sample.duration || 0,
-      keyframe: !!sample.keyframe || hasIrap(units)
+      keyframe: !!sample.keyframe || hasRandomAccessPoint(units, family)
     })
   }
   return packets
+}
+
+/**
+ * Backwards-compatible HEVC name. The packet builder is codec-aware now.
+ * @param {object} track
+ * @returns {object[]}
+ */
+export function buildHevcPackets(track) {
+  return buildVideoPackets(track, 'hevc')
 }

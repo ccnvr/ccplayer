@@ -1,5 +1,10 @@
 # xgplayer H.265 软解方案（FLV / HLS，HTTP / HTTPS）
 
+> 当前实现已把原 H.265 专用方案扩展为 H.264 / H.265 双后端：默认
+> `softDecodeCodecs: ['avc', 'hevc']`，运行时按源视频编码加载 `h264*.wasm` 或
+> `hevc*.wasm`。下文提到 “HEVC-only” 的段落保留为方案演进背景；当前对外行为以
+> `packages/xgplayer-soft-decode/README.md` 为准。
+
 ## 1. 背景与目标
 
 `xgplayer-flv` 与 `xgplayer-hls` 已经预留了一条 `softDecode` 分支，但 OSS 版本始终缺少与之配套的软解媒体元素，实际跑不起来：
@@ -14,10 +19,10 @@
 ### 需求
 
 1. 默认硬解，优先使用原生 `<video>` + MSE。
-2. 浏览器不支持 HEVC 硬解时，自动回退到 wasm 软解，业务侧无需干预。
+2. 浏览器不支持 H.264/HEVC 硬解，或运行期解码失败时，自动回退到对应编码的 wasm 软解。
 3. 同时支持 FLV 与 HLS。
 4. 同时支持 HTTP（明文）与 HTTPS。
-5. 视频 HEVC，音频 AAC。
+5. 视频 H.264 或 HEVC，音频 AAC。
 6. 软解渲染优先复用 `<video>`，无法复用时使用 canvas。
 
 ### 非目标

@@ -1,4 +1,4 @@
-import { FlvDemuxer } from '../../src'
+import { FlvDemuxer, VideoTrack } from '../../src'
 import { readFile, readMovie, trackSnapshotTest } from '../test-utils'
 
 describe('FlvDemuxer', () => {
@@ -89,6 +89,34 @@ describe('FlvDemuxer', () => {
     expect(videoTrack.pps.length).toBeTruthy()
     expect(videoTrack.timescale).toBe(1000)
     expect(videoTrack.codec).toBe('avc1.640034')
+  })
+
+  test('does not replace known-good AVC config with a repeated corrupt PPS', () => {
+    const sps = [
+      103, 100, 0, 41, 172, 202, 80, 30, 0, 137, 249, 112, 17,
+      0, 0, 3, 0, 1, 0, 0, 3, 0, 60, 143, 24, 49, 150
+    ]
+    const goodPps = [104, 233, 59, 44, 139]
+    const config = (pps) => new Uint8Array([
+      0x17, 0, 0, 0, 0,
+      1, 100, 0, 41, 255, 225, 0, sps.length,
+      ...sps,
+      1, 0, pps.length,
+      ...pps
+    ])
+    const demuxer = new FlvDemuxer(new VideoTrack())
+
+    demuxer._parseVideo(config(goodPps), 0)
+    expect(demuxer.videoTrack.width).toBe(1920)
+    expect(Array.from(demuxer.videoTrack.pps[0])).toEqual(goodPps)
+
+    // Same SPS, but the recorder attached frame data to the PPS field.
+    const corruptPps = [0x48, 1, 158, 40, 90, 147, 82, 0, 3, 0, 5, 36]
+    demuxer._parseVideo(config(corruptPps), 28997)
+
+    expect(demuxer.videoTrack.width).toBe(1920)
+    expect(demuxer.videoTrack.height).toBe(1080)
+    expect(Array.from(demuxer.videoTrack.pps[0])).toEqual(goodPps)
   })
 
   test("parse metadataTrack" , () => {
