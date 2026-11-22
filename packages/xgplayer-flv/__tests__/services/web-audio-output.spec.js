@@ -216,7 +216,11 @@ describe('AAC WebAudio decoding', () => {
 
     class FakeAudioDecoder {
       static async isConfigSupported (config) {
-        return { supported: config.codec === 'mp4a.40.2' }
+        return {
+          supported:
+            config.codec === 'mp4a.40.2' &&
+            Array.from(new Uint8Array(config.description)).join(',') === '17,136'
+        }
       }
 
       constructor (callbacks) {
@@ -262,10 +266,12 @@ describe('AAC WebAudio decoding', () => {
     })
     const track = {
       codecType: AudioCodecType.AAC,
-      codec: 'mp4a.40.2',
+      codec: 'mp4a.40.5',
       sampleRate: 8000,
       channelCount: 1,
-      config: [0x11, 0x88],
+      config: [0x2b, 0x11, 0x88, 0],
+      decoderCodec: 'mp4a.40.2',
+      decoderConfig: [0x11, 0x88],
       samples: [
         {
           pts: 128,
@@ -276,8 +282,10 @@ describe('AAC WebAudio decoding', () => {
     }
 
     await expect(output.append(track)).resolves.toBe(true)
+    expect(decoderConfig.codec).toBe('mp4a.40.2')
     expect(decoderConfig.sampleRate).toBe(8000)
     expect(decoderConfig.numberOfChannels).toBe(1)
+    expect(Array.from(new Uint8Array(decoderConfig.description))).toEqual([0x11, 0x88])
     expect(chunks).toHaveLength(1)
     expect(chunks[0].init.timestamp).toBe(128000)
     expect(context.buffers).toHaveLength(1)

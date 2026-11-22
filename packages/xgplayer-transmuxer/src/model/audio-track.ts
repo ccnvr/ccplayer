@@ -47,6 +47,10 @@ export class AudioTrack {
 
   config: number[] = []
 
+  decoderCodec = ''
+
+  decoderConfig: number[] = []
+
   present = false
 
   isVideoEncryption = false
@@ -69,6 +73,8 @@ export class AudioTrack {
     this.codec = ''
     this.samples = []
     this.config = []
+    this.decoderCodec = ''
+    this.decoderConfig = []
     this.warnings = []
   }
 

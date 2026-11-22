@@ -189,29 +189,31 @@ export class WebAudioOutput {
 
   async _ensureDecoder(track) {
     if (!isAac(track)) return
-    this._log('AAC decoder setup', track.codec, track.sampleRate, track.channelCount)
+    const codec = track.decoderCodec || track.codec
+    const description = track.decoderConfig?.length ? track.decoderConfig : track.config
+    this._log('AAC decoder setup', codec, track.sampleRate, track.channelCount)
     const key = [
-      track.codec,
+      codec,
       track.sampleRate,
       track.channelCount,
-      track.config?.join?.(',') || ''
+      description?.join?.(',') || ''
     ].join('|')
     if (this._decoder && this._decoderConfig === key) return
     this._closeDecoder()
 
     const config = {
-      codec: track.codec,
+      codec,
       sampleRate: track.sampleRate,
       numberOfChannels: track.channelCount
     }
-    if (track.config?.length) {
-      config.description = Uint8Array.from(track.config).buffer
+    if (description?.length) {
+      config.description = Uint8Array.from(description).buffer
     }
     if (typeof this._AudioDecoder.isConfigSupported === 'function') {
       const result = await this._AudioDecoder.isConfigSupported(config)
       this._log('AAC config support', result)
       if (!result?.supported) {
-        throw new Error(`AAC audio/WebCodecs unsupported: ${track.codec}`)
+        throw new Error(`AAC audio/WebCodecs unsupported: ${codec}`)
       }
     }
     this._decoder = new this._AudioDecoder({

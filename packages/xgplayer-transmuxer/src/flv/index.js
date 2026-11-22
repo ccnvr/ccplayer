@@ -360,6 +360,8 @@ export class FlvDemuxer {
         track.channelCount = ret.channelCount
         track.sampleRate = ret.sampleRate
         track.config = ret.config
+        track.decoderConfig = ret.nativeConfig
+        track.decoderCodec = ret.nativeCodec
         track.objectType = ret.objectType
         track.sampleRateIndex = ret.samplingFrequencyIndex
       } else {

@@ -39,6 +39,8 @@ describe('AAC', () => {
     expect(result.frames[1].data).toEqual(new Uint8Array(frame2))
     expect(result.config).toEqual([42, 18, 8, 0])
     expect(result.codec).toBe('mp4a.40.5')
+    expect(result.nativeConfig).toEqual([18, 16])
+    expect(result.nativeCodec).toBe('mp4a.40.2')
     expect(result.originCodec).toBe('mp4a.40.2')
     expect(result.channelCount).toBe(2)
     expect(result.objectType).toBe(2)
@@ -56,6 +58,8 @@ describe('AAC', () => {
     expect(result.originCodec).toBe('mp4a.40.2')
     expect(result.sampleRate).toBe(44100)
     expect(result.config).toEqual([42, 18, 8, 0])
+    expect(result.nativeConfig).toEqual([18, 16])
+    expect(result.nativeCodec).toBe('mp4a.40.2')
   })
 
   test('getFrameDuration', () => {
