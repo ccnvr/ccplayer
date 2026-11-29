@@ -1,22 +1,8 @@
-<div align="center">
-    <img src="./xgplayer.png" width="384" height="96">
-</div>
-<div align="center">
-    <a href="https://www.npmjs.com/package/xgplayer" target="_blank">
-        <img src="https://img.shields.io/npm/v/xgplayer.svg" alt="npm">
-    </a>
-    <a href="https://www.npmjs.com/package/xgplayer">
-        <img src="https://img.shields.io/npm/dm/xgplaer.svg" alg="download">
-    </a>
-    <a href="https://www.npmjs.com/package/xgplayer" target="_blank">
-        <img src="https://img.shields.io/npm/l/xgplayer.svg" alt="license">
-    </a>
-    <a href="https://commitizen.github.io/cz-cli/">
-        <img src="https://img.shields.io/badge/commitizen-friendly-brightgreen.svg" alt="commitizen">
-    </a>
-</div>
+<p align="center">
+  <img src="./docs/assets/ccplayer-icon.png" width="160" height="160" alt="CCPLAYER">
+</p>
 
-# xgplayer HEVC (H.265) 软解版
+# CCPlayer · H.265 网页播放器
 
 西瓜播放器的 H.265 直接分发：MP4 / FLV / WS-FLV / HLS 里的 H.265 不用转码、不用装插件。浏览器能硬解就走原生 MSE，不能硬解（Firefox、国产/信创浏览器等）自动切 wasm 软解，音频由浏览器原生解码，音量、倍速、进度条一切照常。
 
@@ -211,3 +197,26 @@ demo.html 自检页
 ```
 
 浏览器实际下载：JS+CSS 约 1.2 MB + 一个 wasm（861 KB ~ 1.16 MB）。wasm 只在需要软解时才请求。
+
+## CCPLAYER × 西瓜播放器
+
+<p align="center">
+  <img src="./docs/assets/ccplayer-icon.png" width="80" height="80" alt="CCPLAYER">
+  <strong>×</strong>
+  <img src="./xgplayer.png" width="192" height="48" alt="西瓜播放器">
+</p>
+
+CCPLAYER 基于西瓜播放器（xgplayer）进行二次深度开发，在原有播放器和插件体系上扩展了 WASM 软解和直播播放能力。感谢西瓜播放器及其贡献者。
+
+## 联系作者
+
+<table>
+  <tr>
+    <th align="center">微信</th>
+    <th align="center">WhatsApp</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/assets/wechat.png" width="160" alt="微信"></td>
+    <td align="center"><img src="./docs/assets/whatsapp.png" width="160" alt="WhatsApp"></td>
+  </tr>
+</table>

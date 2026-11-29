@@ -1,16 +1,8 @@
-<div align="center">
-    <img src="./xgplayer.png" width="384" height="96">
-</div>
-<div align="center">
-    <a href="https://www.npmjs.com/package/xgplayer" target="_blank">
-        <img src="https://img.shields.io/npm/v/xgplayer.svg" alt="npm">
-    </a>
-    <a href="https://www.npmjs.com/package/xgplayer" target="_blank">
-        <img src="https://img.shields.io/npm/l/xgplayer.svg" alt="license">
-    </a>
-</div>
+<p align="center">
+  <img src="./docs/assets/ccplayer-icon.png" width="160" height="160" alt="CCPLAYER">
+</p>
 
-# xgplayer HEVC (H.265) Soft Decode Edition
+# CCPlayer · H.265 Web Player
 
 xgplayer with H.265 soft decode for MP4 / FLV / WS-FLV / HLS. No transcoding, no browser plugins.
 When hardware HEVC is available (Chrome/Edge with GPU HEVC, Safari 16+) it plays natively.
@@ -209,3 +201,26 @@ demo.html Self-check page
 ```
 
 Browser downloads: JS+CSS ≈1.2 MB + one wasm (861 KB - 1.16 MB). Wasm only fetched when soft decode is needed.
+
+## CCPLAYER × xgplayer
+
+<p align="center">
+  <img src="./docs/assets/ccplayer-icon.png" width="80" height="80" alt="CCPLAYER">
+  <strong>×</strong>
+  <img src="./xgplayer.png" width="192" height="48" alt="xgplayer">
+</p>
+
+CCPLAYER builds on xgplayer and extends its player and plugin system with WASM software decoding and live streaming features. Thanks to the xgplayer project and its contributors.
+
+## Contact the author
+
+<table>
+  <tr>
+    <th align="center">WeChat</th>
+    <th align="center">WhatsApp</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/assets/wechat.png" width="160" alt="WeChat"></td>
+    <td align="center"><img src="./docs/assets/whatsapp.png" width="160" alt="WhatsApp"></td>
+  </tr>
+</table>
