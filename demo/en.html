@@ -4,11 +4,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="xgplayer H.264 / H.265 software decoding demo: FLV / WS-FLV / HLS, hardware first with wasm fallback.">
+  <meta name="description" content="xgplayer demo for WebRTC, FLV, HLS and MP4 playback with H.264 / H.265 software decoding support.">
   <meta name="theme-color" content="#0084d1">
-  <meta property="og:title" content="xgplayer H.264 / H.265 Soft Decode Demo">
-  <meta property="og:description" content="FLV / WS-FLV / HLS · H.264 / H.265 · Hardware first · wasm fallback">
-  <title>xgplayer H.264 / H.265 Soft Decode Demo · FLV / WS-FLV / HLS</title>
+  <meta property="og:title" content="xgplayer WebRTC and Soft Decode Demo">
+  <meta property="og:description" content="WebRTC · FLV / WS-FLV · HLS · MP4 · H.264 / H.265">
+  <title>xgplayer WebRTC and Soft Decode Demo · FLV / WS-FLV / HLS / MP4</title>
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23e6f6fc'/%3E%3Cpath d='M26 19l21 13-21 13z' fill='%230084d1'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./umd/xgplayer.min.css">
@@ -992,8 +992,8 @@
     <header class="topbar">
       <div class="brand">
         <div>
-          <h1>xgplayer H.264 / H.265 Soft Decode Demo</h1>
-          <p>FLV / WS-FLV / HLS · Hardware first · codec-matched wasm fallback</p>
+          <h1>xgplayer WebRTC and Soft Decode Demo</h1>
+          <p>WebRTC · FLV / WS-FLV · HLS · MP4 · H.264 / H.265</p>
         </div>
       </div>
       <div class="env">
@@ -1025,7 +1025,7 @@
             <label class="url-field" for="url">
               <span>Stream URL</span>
               <input id="url" name="url" type="text" inputmode="url" spellcheck="false"
-                placeholder="https://…/live.flv · ws://…/live.flv · https://…/index.m3u8 · https://…/video.mp4">
+                placeholder="webrtc://127.0.0.1:16188/api/proxy/media/index/api/webrtc?app=pull&amp;stream=…&amp;type=play&amp;token=…">
             </label>
             <button class="btn btn-primary" id="playBtn" type="submit">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1065,6 +1065,7 @@
                 </label>
                 <label><input type="radio" name="fmt" value="hls"><span><b>HLS</b><small>ts, mp4</small></span></label>
                 <label><input type="radio" name="fmt" value="mp4"><span><b>MP4</b><small>Experimental</small></span></label>
+                <label><input type="radio" name="fmt" value="webrtc"><span><b>WebRTC</b><small>Native real-time playback</small></span></label>
               </div>
             </fieldset>
             <div style="height: 14px;"></div>
@@ -1136,10 +1137,11 @@
         <section class="card tips-card">
           <h2>Tips</h2>
           <ul>
-            <li>H.264 / H.265 use hardware first; unsupported or runtime decode failures switch to the matching wasm decoder.</li>
+            <li>FLV / HLS use hardware decoding first, then wasm when needed. WebRTC uses the browser's native decoder and requires a codec supported by the browser and device.</li>
             <li>WASM downloads only when needed. Each codec has SIMD, atomic and baseline capability variants.</li>
             <li>An HTTPS page can only play <code>https://</code> or <code>wss://</code> streams; <code>ws://</code> is blocked by the browser.</li>
             <li>The stream must allow cross-origin requests (CORS), otherwise only a network error is shown.</li>
+            <li>CCNVR URL format: <code>webrtc://host:16188/api/proxy/media/index/api/webrtc?app=pull&amp;stream=…&amp;type=play&amp;token=…</code>. Enable WebRTC distribution on the server.</li>
             <li>Open the demo directly with <code>?url=...&amp;fmt=flv&amp;mode=auto</code>.</li>
           </ul>
         </section>
@@ -1149,7 +1151,7 @@
     <footer>
       <span>Built with <a href="https://github.com/bfzg/xgplayer" target="_blank" rel="noreferrer">xgplayer</a> +
         xgplayer-soft-decode</span>
-      <span>H.264 / H.265 software decoding runs in wasm; native codec support is optional.</span>
+      <span>H.264 / H.265 streams can use wasm; WebRTC uses the browser's native decoder.</span>
     </footer>
   </div>
 
@@ -1158,6 +1160,7 @@
   <script src="./umd/xgplayer-hls.min.js?v=20261103-web-audio16"></script>
   <script src="./umd/xgplayer-flv.min.js?v=20261103-web-audio16"></script>
   <script src="./umd/xgplayer-mp4.min.js?v=20261103-web-audio16"></script>
+  <script src="./umd/xgplayer-webrtc.min.js?v=20261207-webrtc"></script>
   <script>
     (function () {
       'use strict'
@@ -1177,6 +1180,7 @@
       var composer = $('composer')
       var liveInput = $('live')
       var mutedInput = $('muted')
+      var decodeOption = document.querySelector('.decode-option')
 
       var player = null
       var buildToken = 0
@@ -1237,8 +1241,9 @@
         stageStatusHint.textContent = hint
       }
 
-      function showLoading() {
-        showStageStatus('loading', 'Connecting…', 'The first software playback loads the wasm decoder for the source codec')
+      function showLoading(fmt) {
+        var hint = fmt === 'webrtc' ? 'Negotiating WebRTC and gathering ICE candidates' : 'The first software playback loads the wasm decoder for the source codec'
+        showStageStatus('loading', fmt === 'webrtc' ? 'Connecting WebRTC…' : 'Connecting…', hint)
       }
 
       function showErrorState() {
@@ -1267,17 +1272,22 @@
         return el ? el.value : ''
       }
 
+      function updateDecodeOptionVisibility() {
+        decodeOption.hidden = getRadio('fmt') === 'webrtc' || /^webrtc:\/\//i.test(urlInput.value.trim())
+      }
+
       function setRadio(name, value) {
         var el = document.querySelector('input[name="' + name + '"][value="' + value + '"]')
         if (el) el.checked = true
       }
 
       function hasScheme(url) {
-        return /^(https?|wss?):\/\//i.test(url)
+        return /^(https?|wss?|webrtc):\/\//i.test(url)
       }
 
       function resolveFormat(url, fmt) {
-        if (fmt === 'flv' || fmt === 'hls' || fmt === 'mp4') return fmt
+        if (fmt === 'flv' || fmt === 'hls' || fmt === 'mp4' || fmt === 'webrtc') return fmt
+        if (/^webrtc:\/\//i.test(url)) return 'webrtc'
         if (/^wss?:\/\//i.test(url)) return 'flv'
         if (/\.m3u8(\?|#|$)/i.test(url)) return 'hls'
         if (/\.flv(\?|#|$)/i.test(url)) return 'flv'
@@ -1577,7 +1587,14 @@
           log('❌ window.MP4Player is missing')
           return
         }
-        if (wasmSource === 'unavailable') {
+        if (fmt === 'webrtc' && !window.WebrtcPlayer) {
+          showAlert('WebRTC plugin failed to load; check umd/xgplayer-webrtc.min.js.')
+          showErrorState()
+          setPlayState('Replay', false)
+          log('❌ window.WebrtcPlayer is missing')
+          return
+        }
+        if (fmt !== 'webrtc' && wasmSource === 'unavailable') {
           log('⚠️ wasm unavailable; software decoding disabled')
         }
 
@@ -1594,13 +1611,13 @@
         }
         currentFormat = fmt
 
-        var modeText = softDecode === 'auto' ? 'Auto' : softDecode ? 'Force software' : 'Hardware only'
+        var modeText = fmt === 'webrtc' ? 'Browser native decode' : softDecode === 'auto' ? 'Auto' : softDecode ? 'Force software' : 'Hardware only'
         log('🚀 Creating player [' + fmt + '] · decode=' + modeText +
-          ' · ' + (wasmSource === 'local' ? 'wasm local' : wasmSource === 'cdn' ? 'wasm CDN' : 'no wasm'))
+          (fmt === 'webrtc' ? '' : ' · ' + (wasmSource === 'local' ? 'wasm local' : wasmSource === 'cdn' ? 'wasm CDN' : 'no wasm')))
 
         clearAlert()
         playerPhase = 'loading'
-        showLoading()
+        showLoading(fmt)
         setPlayState('Starting…', true)
         var minWaitDelay = Number(params.get('minWaitDelay'))
         if (!Number.isFinite(minWaitDelay) || minWaitDelay < 0) minWaitDelay = 1000
@@ -1618,11 +1635,11 @@
             width: '100%',
             height: '100%',
             minWaitDelay: minWaitDelay,
-            isLive: fmt === 'mp4' ? false : liveInput.checked,
+            isLive: fmt === 'mp4' ? false : fmt === 'webrtc' ? true : liveInput.checked,
             autoplay: fmt === 'mp4' ? false : true,
             autoplayMuted: mutedInput.checked,
             playsinline: true,
-            plugins: [fmt === 'hls' ? window.HlsPlayer : fmt === 'flv' ? window.FlvPlayer : window.MP4Player],
+            plugins: [fmt === 'webrtc' ? window.WebrtcPlayer : fmt === 'hls' ? window.HlsPlayer : fmt === 'flv' ? window.FlvPlayer : window.MP4Player],
             flv: flvOptions,
             mp4: mp4Options,
             softDecode: softDecode,
@@ -1688,6 +1705,15 @@
           finishLoading()
           log('▶️ playing')
         })
+        player.on('webrtc_connection_state', function (state) {
+          if (!alive()) return
+          log('🔗 WebRTC: ' + state)
+          if (state === 'connected') {
+            playerPhase = 'ready'
+            hideStageStatus()
+            finishLoading()
+          }
+        })
         player.on('waiting', function () {
           if (!alive() || playerPhase !== 'ready') return
           log('⏳ Buffering')
@@ -1724,7 +1750,7 @@
           return
         }
         if (!hasScheme(url)) {
-          showAlert('The URL must start with http://, https://, ws://, or wss://.')
+          showAlert('The URL must start with webrtc://, http://, https://, ws://, or wss://.')
           urlInput.focus()
           return
         }
@@ -1736,9 +1762,10 @@
 
         var fmt = resolveFormat(url, getRadio('fmt'))
         if (!fmt) {
-          showAlert('Cannot determine the format from the URL; choose "FLV / WS", "HLS" or "MP4".')
+          showAlert('Cannot determine the format from the URL; choose "WebRTC", "FLV / WS", "HLS" or "MP4".')
           return
         }
+        updateDecodeOptionVisibility()
 
         if (fmt === 'mp4') liveInput.checked = false
         var mode = getRadio('mode')
@@ -1749,7 +1776,7 @@
         clearAlert()
         log('📡 URL: ' + url)
 
-        var ready = wasmProbe || probeWasm()
+        var ready = fmt === 'webrtc' ? Promise.resolve() : wasmProbe || probeWasm()
         Promise.resolve(ready).then(function () {
           if (token !== buildToken) return
           startPlayer(fmt, mode, url)
@@ -1760,6 +1787,10 @@
       composer.addEventListener('submit', function (e) {
         e.preventDefault()
         build()
+      })
+      urlInput.addEventListener('input', updateDecodeOptionVisibility)
+      document.querySelectorAll('input[name="fmt"]').forEach(function (input) {
+        input.addEventListener('change', updateDecodeOptionVisibility)
       })
 
       stopBtn.addEventListener('click', function () {
@@ -1788,7 +1819,8 @@
       if (params.get('url')) urlInput.value = params.get('url')
 
       var fmtParam = (params.get('fmt') || '').toLowerCase()
-      if (fmtParam === 'auto' || fmtParam === 'flv' || fmtParam === 'hls' || fmtParam === 'mp4') setRadio('fmt', fmtParam)
+      if (fmtParam === 'auto' || fmtParam === 'flv' || fmtParam === 'hls' || fmtParam === 'mp4' || fmtParam === 'webrtc') setRadio('fmt', fmtParam)
+      updateDecodeOptionVisibility()
 
       var modeParam = (params.get('mode') || '').toLowerCase()
       if (modeParam === 'soft' || modeParam === 'true' || modeParam === '1') setRadio('mode', 'true')

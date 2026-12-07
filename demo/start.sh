@@ -15,6 +15,7 @@ if [ -f "../packages/xgplayer/dist/index.min.js" ]; then
   cp ../packages/xgplayer-soft-decode/dist/index.min.js umd/xgplayer-soft-decode.min.js
   cp ../packages/xgplayer-hls/dist/index.min.js umd/xgplayer-hls.min.js
   cp ../packages/xgplayer-flv/dist/index.min.js umd/xgplayer-flv.min.js
+  cp ../packages/xgplayer-webrtc/dist/index.min.js umd/xgplayer-webrtc.min.js
   if [ -f "../packages/xgplayer-mp4-new/dist/index.min.js" ]; then
     cp ../packages/xgplayer-mp4-new/dist/index.min.js umd/xgplayer-mp4.min.js
   fi
