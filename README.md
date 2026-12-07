@@ -124,7 +124,7 @@ H.264 MP4 不需要 wasm，传了也会自动走浏览器 MSE。
 
 ### WebRTC
 
-WebRTC 使用浏览器原生媒体栈，不经过 H.265 wasm 软解。视频编码和硬件解码能力取决于浏览器及设备。以 CCNVR 为例，先启用服务端 WebRTC 分发，再使用媒体代理地址：
+以下播放播放地址以zlm为例
 
 ```js
 var player = new Player({
