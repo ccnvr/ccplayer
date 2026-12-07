@@ -17,8 +17,9 @@ on a canvas overlay. Audio is always native, so volume, seek, subtitles, and pla
 | FLV    | `http(s)://…/live.flv` | ✅             | ✅             | `FlvPlayer` + `xgplayer-flv.min.js` |
 | WS-FLV | `ws(s)://…/live.flv`   | ✅             | ✅             | `FlvPlayer`                         |
 | HLS    | `.m3u8`                | ✅             | ✅             | `HlsPlayer` + `xgplayer-hls.min.js` |
+| WebRTC | `webrtc://…`           | Browser native | —              | `WebrtcPlayer` + `xgplayer-webrtc.min.js` |
 
-> All four formats try H.265 hardware first and switch to wasm when unavailable. H.264 uses native/MSE.
+> MP4, FLV, WS-FLV, and HLS try H.265 hardware first and switch to wasm when unavailable. WebRTC uses the browser's native WebRTC decoding capabilities.
 
 ---
 
@@ -34,6 +35,7 @@ your-project/public/
     xgplayer-hls.min.js
     xgplayer-flv.min.js
     xgplayer-mp4.min.js
+    xgplayer-webrtc.min.js
     xgplayer.min.css
   wasm/
     decode/
@@ -53,6 +55,7 @@ your-project/public/
 <script src="/umd/xgplayer-hls.min.js"></script>
 <script src="/umd/xgplayer-flv.min.js"></script>
 <script src="/umd/xgplayer-mp4.min.js"></script>
+<script src="/umd/xgplayer-webrtc.min.js"></script>
 ```
 
 **3. Create a player.**
@@ -118,6 +121,22 @@ var player = new Player({
 ```
 
 H.264 MP4 needs no wasm; it uses native MSE even when the factory is present.
+
+### WebRTC
+
+WebRTC uses the browser's native media stack and does not use the H.265 wasm software decoder. Codec and hardware decoding support depend on the browser and device. For CCNVR, enable WebRTC distribution on the server, then use its media proxy URL:
+
+```js
+var player = new Player({
+  id: "player",
+  url: "webrtc://127.0.0.1:16188/api/proxy/media/index/api/webrtc?app=pull&stream=<stream>&type=play&token=<token>",
+  isLive: true,
+  autoplay: true,
+  plugins: [WebrtcPlayer],
+});
+```
+
+The plugin converts the `webrtc://` signaling address to HTTP or HTTPS for the current page and sends an SDP offer to `/index/api/webrtc`. See the [static UMD demo](./demo/umd) and [runnable fixture](./fixtures/webrtc/README.md).
 
 ---
 

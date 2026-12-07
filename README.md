@@ -14,8 +14,9 @@
 | FLV | `http(s)://…/live.flv` | ✅ | ✅ | `FlvPlayer` + `xgplayer-flv.min.js` |
 | WS-FLV | `ws(s)://…/live.flv` | ✅ | ✅ | `FlvPlayer` |
 | HLS | `.m3u8` | ✅ | ✅ | `HlsPlayer` + `xgplayer-hls.min.js` |
+| WebRTC | `webrtc://…` | 浏览器原生 | — | `WebrtcPlayer` + `xgplayer-webrtc.min.js` |
 
-> 四种格式均为 H.265 硬解优先，浏览器不支持时自动切 wasm 软解；H.264 由浏览器原生/MSE 解码。
+> MP4、FLV、WS-FLV、HLS 支持 H.265 硬解优先，并在浏览器不支持时自动切 wasm 软解。WebRTC 使用浏览器原生 WebRTC 解码能力。
 
 ---
 
@@ -31,6 +32,7 @@ your-project/public/
     xgplayer-hls.min.js
     xgplayer-flv.min.js
     xgplayer-mp4.min.js
+    xgplayer-webrtc.min.js
     xgplayer.min.css
   wasm/
     decode/
@@ -50,6 +52,7 @@ your-project/public/
 <script src="/umd/xgplayer-hls.min.js"></script>
 <script src="/umd/xgplayer-flv.min.js"></script>
 <script src="/umd/xgplayer-mp4.min.js"></script>
+<script src="/umd/xgplayer-webrtc.min.js"></script>
 ```
 
 **3. 建播放器。**
@@ -118,6 +121,22 @@ var player = new Player({
 ```
 
 H.264 MP4 不需要 wasm，传了也会自动走浏览器 MSE。
+
+### WebRTC
+
+WebRTC 使用浏览器原生媒体栈，不经过 H.265 wasm 软解。视频编码和硬件解码能力取决于浏览器及设备。以 CCNVR 为例，先启用服务端 WebRTC 分发，再使用媒体代理地址：
+
+```js
+var player = new Player({
+  id: 'player',
+  url: 'webrtc://127.0.0.1:16188/api/proxy/media/index/api/webrtc?app=pull&stream=<stream>&type=play&token=<token>',
+  isLive: true,
+  autoplay: true,
+  plugins: [WebrtcPlayer]
+})
+```
+
+插件会把 `webrtc://` 信令地址转换为当前页面对应的 HTTP 或 HTTPS 地址，并向 `/index/api/webrtc` 发送 SDP offer。可在 [`demo/umd`](./demo/umd) 查看静态 UMD 演示，在 [`fixtures/webrtc`](./fixtures/webrtc/README.md) 查看运行说明。
 
 ---
 
