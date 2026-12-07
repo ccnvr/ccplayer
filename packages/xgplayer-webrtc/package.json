@@ -1,0 +1,30 @@
+{
+  "name": "xgplayer-webrtc",
+  "version": "3.0.26",
+  "description": "WebRTC playback plugin for xgplayer",
+  "main": "dist/index.min.js",
+  "module": "es/index.js",
+  "typings": "es/index.d.ts",
+  "sideEffects": false,
+  "libd": {
+    "umdName": "WebrtcPlayer"
+  },
+  "files": [
+    "dist",
+    "es"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public",
+    "tag": "latest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bfzg/xgplayer-pro.git"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "xgplayer": ">=3.0.1",
+    "core-js": ">=3.12.1"
+  }
+}
